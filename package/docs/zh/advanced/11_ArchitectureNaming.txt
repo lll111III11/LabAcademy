@@ -1,0 +1,292 @@
+================================================================================
+SCP:SL LabAPI 架构分层与命名详解 —— ID系统 / 命名规律 / 属性语义 / 枚举词典
+================================================================================
+整理日期: 2026-09-01 (11号文档 · 与 00-10 配套阅读)
+编写方式: 由一人从源码中逐个提取 API 信息, 排编整理成册 (官方开源仓库 v1.1.7)
+本文件目的: 把"每个变量名/参数名/枚举值"讲清楚——看名字就懂语义, 查询时按族定位。
+
+================================================================================
+一、整体架构分层（先看懂数据往哪流）
+================================================================================
+  [你的插件 DLL]
+      │ 调用包装类 (Player / Door / Item / Round ...)
+      ▼
+  [LabApi.dll 官方包装层]
+      │ Wrappers 包装类 + Events 377个事件 + Loader 加载/配置/命令
+      ▼
+  [游戏程序集 Assembly-CSharp]
+      │ 游戏系统层: PlayerStats / InventorySystem / PlayerRoles /
+      │             MapGeneration / RemoteAdmin / VoiceChat ...
+      ▼
+  [Mirror 网络层]
+      │ 同步变量(SyncVar) / RPC / 自定义消息 → 广播给所有客户端
+      ▼
+  [Unity 引擎]
+
+  ★ 关键认知: 包装类的属性 = 游戏字段的"翻译层"。
+    改 player.Health      实际是改 hub.playerStats 里的 HealthStat
+    改 door.IsOpened      实际是写 DoorVariant.NetworkTargetState (Network前缀=自动同步)
+    改 player.MaxHealth   直写且自动同步客户端血条 (官方注释确认)
+    高级用法 = 绕过包装层直接操作游戏字段/子系统, 见第三、四节。
+
+================================================================================
+二、四大 ID 系统（最易混淆, 先分清）
+================================================================================
+  名字       类型     生命周期        含义                  典型用途
+  ---------  ------   -------------   --------------------  ------------------
+  UserId     string   永久            "数字@平台"           封禁/存档/白名单
+  PlayerId   int      本回合(1起递增)  玩家编号(RA显示的)     RA面板/命令传参
+  NetworkId  uint     网络对象一生     Mirror 实例ID(netId)  底层消息寻址
+  Serial     ushort   物品一生        物品序号(全服唯一)     精确定位某个物品
+
+  互相获取:
+    Player.Get(userId) / Get(playerId) / Get(netId) / Get(ReferenceHub) / TryGet(...)
+    Item.Get(serial) / Pickup.Get(serial)
+  UserId 平台后缀: @steam / @discord / @northwood / @pid (本地测试用)
+  ★ 存数据库/做存档一律用 UserId (PlayerId 重开回合就变)。
+  ★ LabApi 的 TryGet 系列不会抛异常, 优先用 TryGet。
+
+================================================================================
+三、命名规律解码器（看前缀就知道"能不能写、写完会怎样"）
+================================================================================
+  NetworkXxx   Mirror 同步属性 → 服务器写一次 = 自动广播到所有客户端
+               例: door.Base.NetworkTargetState(门开关) / tesla.Base.NetworkInactiveTime
+                   / window.NetworkIsBroken
+               ★ 判断技巧: 带此前缀的属性, 写它 = 全服可见, 是最稳的同步手段。
+  ServerXxx    服务端权威操作 → 只有服务器能调, 自动处理广播
+               例: Inventory.ServerAddItem / ServerDropItem / ServerSetAmmo
+                   DoorVariant.ServerChangeLock
+  TargetXxx    定向发给某一个客户端 (TargetSyncGameplayData)
+  Singleton    全局唯一控制器 → AlphaWarheadController.Singleton /
+               Scp914Controller.Singleton / DecontaminationController.Singleton /
+               RoundSummary.singleton
+  XxxController / XxxManager  游戏系统控制器/管理器 (挂在 hub 上, 或全局单例)
+  Base         LabApi 包装类里指向底层游戏对象:
+               player.ReferenceHub / door.Base(DoorVariant) / item.Base(ItemBase)
+               pickup.Base(ItemPickupBase) / room.Base(RoomIdentifier)
+  Get / TryGet 包装类静态工厂: 从游戏对象或 ID 拿包装类; TryGet 不抛异常优先用
+  SyncList / SyncDictionary  Mirror 同步集合 (TextToy.Arguments 就是 SyncList<string>)
+  CombinedName 昵称合成: DisplayName 优先, 无则 Nickname (RA 面板/日志显示用它)
+
+================================================================================
+四、ReferenceHub 内部地图（hub.xxx 子系统一览）
+================================================================================
+  ReferenceHub = 玩家的"总枢纽", 每个玩家一个, 所有子系统挂上面。
+  LabApi 的 Player 就是对 hub 的封装; LabApi 没封装的功能, 从 hub 找子系统:
+
+  hub.nicknameSync              昵称系统  (MyNick 原始 / DisplayName / CombinedName)
+  hub.playerStats               数值系统  (GetModule<HealthStat/AhpStat/
+                                          HumeShieldStat/StaminaStat/AdminFlagsStat>)
+  hub.inventory                 背包系统  (UserInventory.Items / ReserveAmmo)
+  hub.roleManager               角色管理  (CurrentRole → PlayerRoleBase)
+  hub.serverRoles               RA权限/徽章 (RemoteAdmin / HiddenBadge / IsInOverwatch /
+                                           BypassMode / GetColoredRoleString)
+  hub.authManager               认证系统  (UserId / DoNotTrack / InstanceMode /
+                                           RemoteAdminGlobalAccess / NorthwoodStaff)
+  hub.playerEffectsController   状态效果  (AllEffects / EnableEffect / DisableEffect)
+  hub.gameConsoleTransmission   游戏控制台 (SendToClient(text, color))
+  hub.queryProcessor            控制台处理 (GameplayData / DotCommandHandler)
+  hub.characterClassManager     旧版角色管理 (GodMode / connectionToClient)
+  hub.hints                     原生提示系统入口 (HintDisplay, 见 08 文档 Hints 体系)
+  hub.searchCoordinator         搜身协调
+  hub.interCoordinator          交互协调
+  hub.encryptedChannelManager   加密频道 (管理员频道 AdminChat 走这里)
+  hub.playerRateLimitHandler    请求限速器
+  hub.networkIdentity           Mirror 身份 (netId)
+  hub.PlayerCameraReference     相机锚点 Transform (Player.Camera 就是它)
+
+================================================================================
+五、Player 属性语义详解（一族一族讲清楚）
+================================================================================
+[身份族]
+  UserId        永久账号 "数字@平台", 封禁/存档/白名单的唯一键
+  PlayerId      本回合编号(1起), RA 面板显示的数字, 回合重开重新分配
+  Nickname      客户端自己设置的原始昵称
+  DisplayName   管理员改的自定义显示名; 未设置时显示回落到 Nickname
+  CustomInfo    玩家名下方的灰色小字 (RA changeinfo / 事件可改)
+  LogName       写日志用的名字
+
+[数值族 —— 受伤扣减顺序: HumeShield(SCP) → AHP → Health]
+  Health        当前生命, ≤0 死亡
+  MaxHealth     最大生命, 直写自动同步客户端血条 (官方注释确认)
+  ArtificialHealth    AHP 虚拟护盾: 会按速率衰减, 可多进程并存 (CreateAhpProcess)
+  MaxArtificialHealth AHP 上限
+  HumeShield / MaxHumeShield / HumeShieldRegenRate / HumeShieldRegenCooldown
+                SCP 专用休姆盾: 受击先扣盾, 攻击掉盾, 脱战按速率回盾
+  StaminaRemaining    体力(跑动消耗, 站停回复)
+
+[角色体系] Role(枚举) / RoleBase(运行时实例) / Team(8队) / Faction(5阵营)
+  Role          RoleTypeId —— "是哪个具体角色" (全表见六)
+  RoleBase      当前角色的运行时对象 (含 Team/能力/血量配置)
+  Team          8 支队伍, 粗分组
+  Faction       5 大阵营, 更粗 (回合胜负按这个判)
+  官方映射 (源码 PlayerRolesUtils.GetFaction):
+    Team.SCPs              → Faction.SCP
+    Team.FoundationForces  → Faction.FoundationStaff
+    Team.Scientists        → Faction.FoundationStaff
+    Team.ChaosInsurgency   → Faction.FoundationEnemy
+    Team.ClassD            → Faction.FoundationEnemy
+    Team.Dead / OtherAlive → Faction.Unclassified
+    Team.Flamingos         → Faction.Flamingos
+
+[位置族]
+  Position      世界坐标 Vector3 (写 = 瞬移)
+  Rotation      朝向四元数 Quaternion
+  LookRotation  俯仰+偏航 Vector2 (只转视角)
+  Camera        相机锚点 Transform (= hub.PlayerCameraReference)
+  Scale         体型缩放 Vector3 (1,1,1 为正常)
+  Velocity      当前速度向量 (只读)
+  Gravity       重力向量
+
+[判定族] (全部由 Team/Role 派生, 源码 PlayerRolesUtils)
+  IsAlive       Team != Dead
+  IsHuman       活人 且 非SCP 且 非火烈鸟 (官方逻辑)
+  IsSCP         Team==SCPs (可排除僵尸: includeZombies 参数)
+  IsNTF / IsChaos   Team 派生
+  IsTutorial    Role == RoleTypeId.Tutorial
+
+[管理标记族] (RA 面板的旗子, 全部可读写)
+  IsGodModeEnabled 无敌 / IsNoclipEnabled 穿墙 / IsBypassEnabled Bypass(无视门锁权限)
+  IsOverwatchEnabled 观战模式
+
+[语音族]
+  IsMuted            全局禁言 / IsIntercomMuted 仅对讲机禁言
+  IsSpeaking         正在说话 / IsUsingRadio 正在用电台发话
+  VoiceChannel       当前语音频道 (None/Proximity/Radio/Intercom/...)
+
+[观战族]
+  CurrentlySpectating  我正在观战谁
+  CurrentSpectators    正在观战我的人 (List<Player>)
+  IsSpectatable        可否被观战 (SetHiddenSpectatable 命令控制的就是它)
+
+[物品族]
+  Items         背包全部物品 (上限 8 格, IsInventoryFull)
+  CurrentItem   手持物品 (null = 空手)
+  Ammo          备用弹药字典 (ItemType → 数量)
+  Inventory     底层背包对象 (高级操作: hub.inventory)
+
+================================================================================
+六、关键枚举全解（源码原文 + 语义注释）
+================================================================================
+[RoleTypeId 31 种] (sbyte, PlayerRoles)
+  None=-1 / Destroyed(角色销毁占位)
+  人类: ClassD(D级) Scientist(科学家) FacilityGuard(保安) Tutorial(练习生)
+        NtfPrivate < NtfSergeant < NtfSpecialist < NtfCaptain   (九尾狐四档)
+        ChaosConscript < ChaosRifleman < ChaosMarauder < ChaosRepressor (混沌四档)
+  SCP:  Scp173 / Scp106 / Scp049 / Scp0492(僵尸) / Scp079 / Scp096 / Scp939 /
+        Scp3114(假人)
+  特殊: Spectator(观战) Overwatch(监察) Filmmaker(导演) CustomRole(预留)
+        火烈鸟彩蛋族: Flamingo / AlphaFlamingo / ZombieFlamingo / NtfFlamingo /
+        ChaosFlamingo
+
+[Team 8 种] SCPs / FoundationForces(MTF+保安) / ChaosInsurgency / Scientists /
+  ClassD / Dead / OtherAlive(含 Tutorial 等) / Flamingos
+
+[Faction 5 种] SCP / FoundationStaff(基金会自己人) / FoundationEnemy(混沌+D级) /
+  Unclassified / Flamingos
+
+[ItemType 71 种] 命名规律一看就懂:   [已校验 2026-09-28: 原写 74 —— 实测 G_13529-13602 共 71 项
+  (70 个无显式值成员 + None = -1), 原文清单还漏了 SCP1507Tape(G_13591) 与 MarshmallowItem(G_13599)]
+  Keycard*  钥匙卡(职级递增): Janitor保洁 < Scientist < ResearchCoordinator <
+            ZoneManager < Guard < MTFPrivate < ContainmentEngineer < MTFOperative <
+            MTFCaptain < FacilityManager < ChaosInsurgency < O5
+            自定义卡: KeycardCustomTaskForce / Site02 / Management / MetalCase
+  Gun*      枪械: COM15/COM18/Com45(手枪) E11SR/FSP9/Crossvec/Logicer(冲锋)
+            AK/Shotgun/Revolver(霰) FRMG0/A7(特种) SCP127(活体枪)
+  Ammo*     弹药(口径): 12gauge霰弹 / 556x45步枪 / 44cal左轮 / 762x39 / 9x19手枪
+  SCP*      SCP 物品: SCP500(药) SCP207(饮料) SCP018 SCP268(帽子) SCP330(糖)
+            SCP2176 SCP244a/244b(暖炉两态) SCP1853 SCP1576 SCP1344 SCP1509
+            SCP021J AntiSCP207(反207)
+  Armor*    护甲: Light / Combat / Heavy
+  Grenade*  手雷: GrenadeHE(高爆) / GrenadeFlash(闪光)
+  其他:     Medkit医疗包 Radio电台 Flashlight手电 Lantern灯笼 Coin硬币
+            Adrenaline肾上腺素 Painkillers止痛药 MicroHID ParticleDisruptor
+            Jailbird Snowball雪球 Coal煤炭 SpecialCoal SurfaceAccessPass
+            DebugRagdollMover(调试) None=-1
+
+[ItemCategory 10 种] None / Keycard / Medical / Radio / Firearm / Grenade /
+  SCPItem / SpecialWeapon / Ammo / Armor
+  (RA 物品限制、MeleeCommand 伤害倍率都按这个分组)
+
+[ItemAddReason 7 种] Undefined / PickedUp(捡的) / AdminCommand(管理员发的) /
+  StartingItem(出生自带) / Scp914Upgrade(914加工) / StatusEffect(效果给的) /
+  Scp2536 —— 物品的 ServerAddReason 记录"这东西怎么来的", 可用于逻辑判断
+
+[RoleChangeReason 12 种] None / RoundStart(开局) / LateJoin(中途进) / Respawn(刷兵) /
+  Died(死亡转生) / Escaped(逃脱) / Revived(049复活) / RemoteAdmin(管理改) /
+  Destroyed / RespawnMiniwave(小波) / ItemUsage(物品) / Resurrected(SCP1509)
+
+[RoleSpawnFlags 位标志] AssignInventory=1(给默认配装) UseSpawnpoint=2(用出生点)
+  All=-1; 只换角色不动装备不动位置 → RoleSpawnFlags.None
+
+[FacilityZone 6 区] None / LightContainment(LCZ) / HeavyContainment(HCZ) /
+  Entrance(EZ) / Surface(地表) / Other
+
+[RoomShape 6 种] Undefined / Endroom(尽头) / Straight(直) / Curve(弯) / TShape / XShape
+
+[ElevatorGroup 11 部] GateA01 / GateA02 / GateB / LczA01 / LczA02 / LczB01 / LczB02 /
+  Nuke01 / Nuke02 / Scp049 / ServerRoom
+
+[DoorLockReason 位标志] 共 11 个(含 None=0): None / Regular079 / Lockdown079(079锁房) /
+  Warhead(核弹期间) / AdminCommand(管理) / DecontLockdown / DecontEvacuate(净化) /
+  SpecialDoorFeature / NoPower(停电) / Isolation(0x100) / Lockdown2176(0x200)
+  [已校验 2026-09-28: 原文档列 10 个且漏了 None; 源码 G_187930-187941]
+
+[VcMuteFlags 位标志] LocalRegular=1 / LocalIntercom=2 / GlobalRegular=4 / GlobalIntercom=8
+  Local=只对某个观察者静音, Global=全服静音; Regular/Intercom=普通语音/对讲机
+
+[ExplosionType 7 种] Grenade / SCP018 / PinkCandy / Cola / Disruptor / Jailbird / Custom
+
+[Scp914KnobSetting 5 档] Rough粗 / Coarse / OneToOne / Fine / VeryFine精
+
+================================================================================
+七、事件参数通用字段语义（补强 01）
+================================================================================
+  IPlayerEvent.Player      主语玩家 (事件发生在谁身上)
+  ITargetEvent.Target      宾语玩家 (对谁做) —— 铐人/096锁定/173扭脖都是这一对
+  PlayerHurting.Attacker   加害者 (Player? 类型, null = 世界伤害: 摔落/核弹/毒)
+  ICancellableEvent.IsAllowed     取消开关, 设 false = 整个动作不发生
+  DamageHandler            伤害句柄 (-ing 事件里可整体替换成自定义句柄)
+  IItemEvent.Item / IPickupEvent.Pickup / IDoorEvent.Door / IRoomEvent.Room
+                           对应场景的包装类对象
+  官方命名铁律: -ing = 发生前(可取消可改参数), -ed = 已发生(只能善后)
+  取消后游戏【零副作用】: 不进冷却、门不播动画、不发 hitmarker (官方 EVENTGUIDELINES)
+  全部 377 事件清单见 01 文件; 每个事件的官方注释在源码
+  Events\Handlers\*.EventHandlers.cs
+
+================================================================================
+八、更多用法配方（实战补充, 与 02 配合看）
+================================================================================
+[伤害三选一]
+  player.Damage(50f, "死因文本");                        // 简易(世界伤害)
+  player.Damage(50f, attacker, force, armorPen);         // 带攻击者
+  player.Damage(new CustomReasonDamageHandler("被拍死了", 60f));  // 全自定义
+  ★ Damage 不会自动发 hitmarker → 自己 player.SendHitMarker(0.5f)
+[AHP 精细控制] CreateAhpProcess 六参数逐个讲:
+  amount    一次性加多少 AHP
+  limit     AHP 上限(加完不超过它)
+  decay     每秒衰减量
+  efficacy  伤害抵消比例 (1 = 全部伤害先扣AHP)
+  sustain   无衰减持续时间(秒), 过后才开始 decay
+  persistent 是否永不过期(true = 常驻)
+  例: 100 点护盾5秒无敌后缓慢消耗 → CreateAhpProcess(100,100,5f,1f,5f,false)
+[效果系统] EnableEffect<T>(intensity 强度, duration 秒, addDuration 叠加)
+  duration = 0 → 永久; intensity 从 1 起, 效果越强数值越大
+  效果全表: CustomPlayerEffects 命名空间(原文写 110 个 —— [已校验 2026-09-28] 数量不对:
+  按 public class 口径实测 77 个, 校验任务按"全量类型"口径统计为 91 个; 引用数量前请注明统计口径),
+  常用 Blindness致盲 /
+  Ensnared束缚 / Poisoned中毒 / Burned燃烧 / Concussed耳鸣 / Hypothermia失温
+[计时器] MEC 协程(官方随包库, 服务器标配套路):
+  Timing.RunCoroutine(MyRoutine());          // 启动
+  yield return Timing.WaitForSeconds(5f);    // 协程里等5秒
+  Timing.CallDelayed(10f, () => DoThing());  // 10秒后执行一次
+  ★ 回合结束记得 KillCoroutines, 防止协程跨回合泄漏
+[同步属性直写] LabApi 没包装的功能找游戏字段:
+  door.Base.NetworkTargetState = true         // 开门, 全服可见
+  tesla.Base.NetworkInactiveTime = 60f        // 电塔冷却, 全服同步
+  ★ 记住规律: 带 Network 前缀的属性, 服务器写 = 全服自动同步
+[一行状态诊断] 排查问题专用:
+  Logger.Info($"{p.Nickname} HP={p.Health}/{p.MaxHealth} AHP={p.ArtificialHealth} " +
+    $"HS={p.HumeShield} 角色={p.Role} 队伍={p.Team} 房间={p.Room?.Name} " +
+    $"无敌={p.IsGodModeEnabled} 穿墙={p.IsNoclipEnabled} 被铐={p.IsDisarmed}");
+================================================================================

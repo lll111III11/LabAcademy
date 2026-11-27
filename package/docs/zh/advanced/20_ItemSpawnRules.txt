@@ -1,0 +1,186 @@
+================================================================================
+20_物品生成规则与社区插件对照 —— 硬币随机生成的正确做法
+================================================================================
+整理日期: 2026-09-03 (20号文档 · 与 00-19 配套)
+编写方式: 由一人从源码中逐个提取 API 信息, 排编整理成册
+核心发现: 游戏内物品生成使用 ItemSpawnpointBase + RandomItemSpawnpoint 系统,
+          不是简单的 Map.GetRandomRoom + Pickup.Create。
+          硬币应该遵循同样的生成规则才能"自然地"出现在地图上。
+
+================================================================================
+一、游戏内物品自动生成机制（源码级）
+================================================================================
+[继承链]
+  DistributorSpawnpointBase (抽象基类)
+    → ItemSpawnpointBase (抽象, 添加 Instances 集合)
+      → RandomItemSpawnpoint (随机物品生成, 权重概率)
+      → RandomItemGroupSpawnpoint (随机物品组生成)
+      → PredefinedItemSpawnpoint (预定义物品生成)
+
+[ItemSpawnpointBase 核心结构]
+  static HashSet<ItemSpawnpointBase> Instances   所有生成点实例(自动注册)
+  string TriggerDoorName                          触发门名(可选)
+  int MaxUses = 1                                 最大使用次数
+  int SpawnEmptyChance                            空生成概率(0-100%)
+  abstract bool TryGeneratePickup(out pickup)     子类实现生成逻辑
+
+[RandomItemSpawnpoint 权重概率系统]
+  ItemPreset 结构:
+    ItemType TargetItem          要生成的物品类型
+    Transform[] PossibleSpawnpoints  可能的生成位置(多个可选点)
+    float Chance (0-100)         生成概率权重
+
+  权重选择算法:
+    1. 计算所有 Presets 的 TotalWeight (Chance 总和)
+    2. Random.Range(0, TotalWeight) 得到随机数
+    3. 遍历 Presets, 累加 Chance 直到 >= 随机数
+    4. 选中的 Preset 决定物品类型和生成位置
+
+[关键结论] 硬币不应使用 Map.GetRandomRoom + Pickup.Create
+  而是: 在 MapGenerated 事件后, 找到现有的 ItemSpawnpointBase.Instances,
+       从中选择合适的位置, 再 Pickup.Create
+  或者: 直接 Pickup.Create + Position 设置在房间内随机位置(参考下面的做法)
+
+================================================================================
+二、社区插件对照 —— ServerPlugin 的做法（Exiled 框架）
+================================================================================
+  社区插件 ServerPlugin-main (萌新社区开发团队) 的功能:
+    - 遥控钥匙卡(不用手持卡也能开门)
+    - 无限弹药
+    - SCP-207 不掉血 / 中毒禁用
+    - SCP-330 拾取上限修改
+    - 禁止丢弹药
+
+  ★ 这些功能在 LabAPI 中的对应实现:
+    遥控钥匙卡 → PlayerEvents.InteractingDoor 事件(检查权限后 IsAllowed=true)
+    无限弹药   → MEC 循环 + SetAmmo (或 DroppingAmmo 事件取消)
+    SCP207不掉血 → PlayerEvents.Hurting 事件(DamageType.Scp207 → Amount=0)
+    中毒禁用   → PlayerEvents.Hurting 事件(DamageType.Poison → Amount=0)
+    SCP330上限 → ServerEvents.InteractingScp330(UsageCount 检查)
+
+  ★ 这些功能我们没有包含在 URC 中(用户明确要求去除)
+
+================================================================================
+三、硬币随机生成的正确做法（改进版 URC）
+================================================================================
+[问题] 之前的代码用 Map.GetRandomRoom(zone) + Pickup.Create
+       → 硬币可能生成在墙壁内/天花板/不可达区域
+
+[正确做法] 使用游戏自带的 ItemSpawnpointBase.Instances 作为生成点:
+  1. 地图生成完毕后, ItemSpawnpointBase.Instances 包含所有有效生成点
+  2. 每个生成点在地图编辑器中预先标记了合理位置(地面/桌面/柜子里)
+  3. 从 Instances 中按 Zone 过滤, 再随机选一个 → Pickup.Create 在该位置
+
+[改进版代码]
+  private int PlaceCoinsAtSpawnpoints(FacilityZone zone, int count)
+  {
+      int placed = 0;
+      // 从游戏自带的物品生成点中筛选
+      // [已校验 2026-09-28 ⚠ 重要] 下面这行 .Where(sp => sp.TryGeneratePickup(out _)) **必须删掉**:
+      //   TryGeneratePickup 有**生成副作用**(内部会 ItemDistributor.ServerCreatePickup 真刷一个物品,
+      //   源码 G_146574 / G_146660), 拿它当"这个点有效"的过滤器会凭空刷物品、重复入包。
+      //   要按位置/区域过滤只用 Instances + transform.position 即可。
+      var spawnpoints = ItemSpawnpointBase.Instances
+          .Where(sp =>
+          {
+              // 获取生成点所属房间来过滤区域
+              // ItemSpawnpointBase 挂在场景物体上, 通过 transform 位置判断
+              return RoomIdentifier.RoomAtPosition(sp.transform.position)?.Zone == zone;
+          })
+          .ToList();
+
+      if (spawnpoints.Count == 0) return 0;
+
+      for (int i = 0; i < count && spawnpoints.Count > 0; i++)
+      {
+          var sp = spawnpoints[UnityEngine.Random.Range(0, spawnpoints.Count)];
+          spawnpoints.Remove(sp);
+
+          var pickup = Pickup.Create(ItemType.Coin, sp.transform.position);
+          if (pickup != null)
+          {
+              pickup.Base.transform.localScale =
+                  UnityEngine.Vector3.one * Config.CoinScale;
+              pickup.Spawn();
+              placed++;
+          }
+      }
+      return placed;
+  }
+
+  ★ RoomIdentifier.RoomAtPosition(pos) 是游戏原生方法
+    (源码: MapGeneration.RoomIdentifier)
+  ★ 也可以用 LabApi: Room.GetRoomAtPosition(pos)
+
+[社区做法对照]
+  AdminTools 插件的做法(66K下载):
+    → 使用 Exiled 的 Exiled.API.Features.SpawnPoint + Random
+    → 本质也是找 ItemSpawnpointBase.Instances 中的点
+
+  CameraSystem-LabAPI 插件的做法:
+    → 支持两种模式: 绝对坐标 + 房间相对坐标
+    → 房间相对坐标使用 room_type + local_position + local_rotation
+    → 更友好, 因为相对坐标在地图重新生成后仍然有效
+
+================================================================================
+四、社区插件对照 —— 5 个社区插件的写法分析
+================================================================================
+
+[1. AudioApi (萌新社区)]
+  播放音频的技术路线:
+    假人玩家 + VoiceMessage + Opus 编码
+  核心类: VoicePlayerBase (MonoBehaviour) + VoiceDummy (静态扩展)
+  可学习: 播放队列/循环/随机/音量控制/BroadcastTo 定向播放
+
+[2. HintServiceMeow (MeowServer, 5.4.4)]
+  提示系统框架:
+    PlayerDisplay + AbstractHint + HintContent + HintParser
+  可学习: Hint 系统的完整封装(位置/对齐/动画/解析器)
+  关键: 使用 Harmony 补丁覆盖原生 Hint 渲染
+
+[3. MVPMusicBox (萌新社区)]
+  MVP音乐盒:
+    Config 极简(只有 IsEnabled/Debug/Vol)
+  可学习: 极简配置文件设计(用户只需要改音量和开关)
+
+[4. ServerPlugin (萌新社区)]
+  多功能服务器插件:
+    EventHandlers 类集中管理所有事件
+    Exiled 框架写法(对比 LabApi 写法)
+  可学习: 事件的统一注册/注销管理器模式
+
+[5. TextChatMeow (MeowServer)]
+  文字聊天系统:
+    多频道(近距离/队伍/全体/无线电)
+    MessageHandler + DisplayManager + AbstractChatMessage
+  可学习: 多态消息系统设计/频道过滤逻辑
+
+================================================================================
+五、改进要点汇总（URC v2.1 需要修改的地方）
+================================================================================
+  1. 硬币生成改用 ItemSpawnpointBase.Instances 作为生成点
+     (而不是 Map.GetRandomRoom 的房间中心)
+  2. 支持房间相对坐标(参考 CameraSystem-LabAPI 的 preset_configs 模式)
+  3. 枚举所有的 LabApi 事件确保没有遗漏(01 文档已覆盖)
+  4. 社区插件的功能对照表(确认哪些功能 LabApi 可以做, 哪些需要社区API)
+
+  LabAPI 可以做 vs 需要社区 API:
+    ┌──────────────────────┬────────┬───────────┐
+    │ 功能                  │ LabAPI │ 社区API   │
+    ├──────────────────────┼────────┼───────────┤
+    │ 事件订阅              │ ✓ 377  │ 更高层封装│
+    │ 玩家管理              │ ✓      │ ✓         │
+    │ 物品管理              │ ✓      │ ✓         │
+    │ 角色管理              │ ✓      │ ✓         │
+    │ 广播/提示             │ ✓      │ ✓(更强)  │
+    │ 音频播放(SpeakerToy) │ ✓      │ ✓(更简单)│
+    │ 自定义物品            │ ✗ 手动 │ ✓         │
+    │ 自定义角色            │ ✗ 手动 │ ✓         │
+    │ 门禁系统              │ ✓      │ ✓         │
+    │ 地图生成控制          │ ✓      │ ✓         │
+    │ 成就系统              │ ✓      │ ✗         │
+    │ SSS 交互UI           │ ✓      │ ✓         │
+    │ 假人/NPC             │ ✓      │ ✓         │
+    │ 网络消息              │ ✓      │ ✓         │
+    └──────────────────────┴────────┴───────────┘
+================================================================================

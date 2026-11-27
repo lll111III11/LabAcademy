@@ -1,0 +1,139 @@
+================================================================================
+21 UI 系统权威参考（源码核对版）
+生成: 2026-09-28   基准源码:
+  LabAPI 本体 C:\Users\35762\.codely\Default\labapi-docs\labapi-src\LabApi.decompiled.cs
+  游戏本体   C:\Users\35762\.codely\Default\labapi-docs\game-src\Assembly-CSharp.decompiled.cs
+  服务器真实引用集 D:\SteamLibrary\...\SCP Secret Laboratory Dedicated Server\SCPSL_Data\Managed
+用途: 作为 12/13/17 三份 UI 文档的核对基准。凡与本文冲突的，以本文（源码行号为准）为准。
+================================================================================
+
+────────────────────────────────────────────────────────────────
+0. 一句话结论（先说"能做什么、不能做什么"）
+────────────────────────────────────────────────────────────────
+能做的屏幕/界面方案只有两类：
+  A. 「服务器设置」面板(SSS)：SS*Setting 控件，随端下发、玩家零安装，可读可写、可实时推送文本/数值。
+  B. 屏幕提示(Hint)：游戏原生提示条，**固定锚在屏幕底部居中**，随玩家分辨率/UI 缩放自适应。
+做不到的：
+  · 没有"屏幕任意坐标 HUD"的接口 —— 源码里**不存在** HintParameterPosition 之类的定位枚举；
+    Hint 的分层/位置只能靠 TMP 富文本标签(<align>/<voffset>)近似。
+  · 不能用 AdminToy(TextToy/PrimitiveObjectToy…)冒充屏幕 UI —— 那是世界空间物体，能被看到/被遮挡。
+  · 客户端渲染类效果(后坐力、准星、真 HUD)服务端插件改不了（后坐力是本地 RecoilPatternModule）。
+
+────────────────────────────────────────────────────────────────
+1. SSS 控件全集与精确签名（逐条对源码，可直接照抄调用）
+────────────────────────────────────────────────────────────────
+基类 ServerSpecificSettingBase（abstract）关键成员：
+  int SettingId {get;}          string Label {get;protected set;}      string HintDescription {get;protected set;}
+  bool IsServerOnly {get;protected set;}   byte CollectionId {get;protected set;}
+  virtual UserResponseMode ResponseMode      // None / ChangeOnly / AcquisitionAndChange
+  abstract string DebugValue {get;}
+  ServerSpecificSettingBase OriginalDefinition {get;}   // 按 SettingId+类型回查当前定义
+  void SendLabelUpdate(string newLabel, bool applyOverride=true, Func<ReferenceHub,bool> receiveFilter=null)
+  void SendHintUpdate(string newHint,   bool applyOverride=true, Func<ReferenceHub,bool> receiveFilter=null)
+  void SendUpdate(string newLabel, string newHint, bool applyOverride=true, Func<ReferenceHub,bool> receiveFilter=null)
+
+控件（构造函数按此顺序，含默认值）：
+  SSGroupHeader(string label, bool reducedPadding=false, string hint=null)
+  SSGroupHeader(int? id, string label, bool reducedPadding=false, string hint=null)
+  SSButton(int? id, string label, string buttonText, float? holdTimeSeconds=null, string hint=null)
+      · holdTimeSeconds 是"按住多久才算按下"，不是冷却；ResponseMode = ChangeOnly
+      · void SendButtonUpdate(string newText, float newHoldTime, bool applyOverride=true, Func<ReferenceHub,bool> receiveFilter=null)
+  SSDropdownSetting(int? id, string label, string[] options, int defaultOptionIndex=0,
+                    DropdownEntryType entryType=DropdownEntryType.Regular, string hint=null,
+                    byte collectionId=255, bool isServerOnly=false)
+      · DropdownEntryType: Regular / Scrollable / ScrollableLoop / Hybrid / HybridLoop
+      · 读取选中项：SyncSelectionIndexValidated（已 clamp）与 SyncSelectionIndexRaw；文字用 SyncSelectionText
+  SSSliderSetting(int? id, string label, float minValue, float maxValue, float defaultValue=0f, bool integer=false,
+                  string valueToStringFormat="0.##", string finalDisplayFormat="{0}", string hint=null,
+                  byte collectionId=255, bool isServerOnly=false)
+      · 读取：SyncFloatValue / SyncIntValue（=RoundToInt） / SyncDragging
+      · ★ void SendValueUpdate(float newValue, bool applyOverride=true, Func<ReferenceHub,bool> receiveFilter=null)
+        **函数体第一行就是 if (!IsServerOnly) return;** —— 也就是说"服务端单向推送数值"这个用法
+        必须在创建时传 isServerOnly:true 才有效（这是把滑条当"只读数据条/状态条"用的官方途径）。
+  SSKeybindSetting(...)   SSPlaintextSetting(...)   SSTwoButtonsSetting(...)   ← 三者在源码中真实存在
+  SSTextArea(int? id, string content, FoldoutMode foldoutMode=FoldoutMode.NotCollapsable,
+             string collapsedText=null, TextAlignmentOptions textAlignment=TextAlignmentOptions.TopLeft)
+      · FoldoutMode: NotCollapsable / CollapseOnEntry / ExtendOnEntry / CollapsedByDefault / ExtendedByDefault
+      · ★ void SendTextUpdate(string newText, bool applyOverride=true, Func<ReferenceHub,bool> receiveFilter=null)
+        —— 这是**在面板里做实时纯文本状态区**的正规做法（走网络消息，不占用 Hint 通道）。
+      · 注意：因为第 5 个参数类型 TextAlignmentOptions 属于 Unity.TextMeshPro，
+        即使用默认值也必须引用该程序集，否则编译报 CS0012。用 csc 编译时加 -r:Unity.TextMeshPro.dll。
+
+注册/同步（游戏本体 UserSettings.ServerSpecific.ServerSpecificSettingsSync）：
+  static ServerSpecificSettingBase[] DefinedSettings {get;set;}
+  static void SendToAll()
+  static event Action<ReferenceHub, ServerSpecificSettingBase> ServerOnSettingValueReceived   // 玩家在面板里改了值
+  static event Action<ReferenceHub, SSSUserStatusReport>       ServerOnStatusReceived        // 客户端状态回报
+  正确姿势：Enable 时**保存原有数组 → 拼上自己的 → 赋值 → SendToAll**；Disable 时**还原原数组**再 SendToAll。
+  直接赋 null 或整体覆盖会把其它插件的设置项一起清掉（这是实测过的坑）。
+  每个玩家各自持有一份非 server-only 控件的值，所以"玩家自调"参数天然是按人隔离的
+  （配合 Player.UserId/Steam64 存进自己的数据库即可持久化）。
+
+────────────────────────────────────────────────────────────────
+2. 屏幕提示(Hint) 的事实
+────────────────────────────────────────────────────────────────
+LabAPI 侧（LabApi.Features.Wrappers.Player）：
+  SendHint(string text, float duration=3f)
+  SendHint(string text, HintEffect[] effects, float duration=3f)
+  SendHint(string text, HintParameter[] parameters, HintEffect[]? effects=null, float duration=3f)
+游戏侧：
+  HintDisplay.Show(Hint hint)      // NetworkBehaviour；服务端下发 HintMessage 给该玩家
+  abstract class Hint : DisplayableObject<SharedHintData>
+  StringHintParameter : PrimitiveHintParameter<string>      // 动态文本片段
+  HintEffectPresets: FadeIn / FadeOut / FadeInAndOut / PulseAlpha / TrailingPulseAlpha
+  ★ HintParameter 的用途是"动态取值片段"（弹药名、按键名这类），**不是定位**。
+
+位置/大小只能靠 TMP 富文本（Hint 用 TMP 渲染，富文本已开）：
+  <color=#RRGGBB>…</color>        已实机验证可用
+  <align=left|center|right>…</align>  已实机验证可用（可用来做"右下角"那种效果）
+  <size=N%> 或 <size=+N/-N>      同族标签，理论可用，**尚未实机验证**
+  <line-height=N%>               同上，未实测
+  <voffset=N>                    同上，未实测
+工程上必须做的安全设计：
+  · 某个标签的"有效值等于默认"时**不要输出该标签**（例如字号=100% 就不写 <size>），
+    这样随时能退回"完全原生渲染"。
+  · 再留一个总开关（如 HudUseTags=false）一次性关掉所有自定义标签，
+    以防某客户端版本不解析标签、把 <size=-12> 当普通文字显示出来。
+  · 提供"字号百分比 / 相对偏移"两种写法可切换（<size=85%> vs <size=-15>）。
+
+────────────────────────────────────────────────────────────────
+3. 与其它插件"互不干扰"的做法（UI 隔离）
+────────────────────────────────────────────────────────────────
+· Hint 通道是**全局唯一**的：所有插件都调 HintDisplay.Show，后发的会覆盖前发的
+  → 想彻底不干扰别的插件，就不要用 Hint 发自己的常驻 UI。
+· 隔离方案（按推荐度）：
+  1) 把自己的常驻 UI 放在 SSS 面板里：**每个信息块用一个独立的 SSTextArea（独立 SettingId）**，
+     再用 SendTextUpdate 推送；这样既不下发 Hint、也不会和别的插件的设置项打架。
+  2) 需要写值的参数用独立 SettingId 的滑条/下拉/按钮（同样是自己的 id 段，
+     例如 EXPAS 用 258/259/260-267，TrainBot 用 190/200-241，互不重叠）。
+  3) 屏幕提示只用于"一次性事件"（升级、击杀、结算），且做成可开关：默认可用面板、可选开 Hint。
+· 建议的 id 规划：给自己插件划一段固定区间（例如 200 个 id 一段），并在文档里登记，避免多插件撞 id。
+
+────────────────────────────────────────────────────────────────
+4. 文档里最容易写错、必须逐条核对的点
+────────────────────────────────────────────────────────────────
+✗ 写出 HintParameterPosition / 屏幕坐标 / 自定义 HUD 锚点 —— 源码中不存在。
+✗ 把 AdminToy 系列(TextToy/PrimitiveObjectToy/LightSourceToy/InteractableToy/WaypointToy/SpeakerToy/CameraToy)
+  当作"屏幕 UI" —— 它们是世界空间物体。
+✗ 认为 SSSliderSetting.SendValueUpdate 可以直接推数值 —— 必须先 isServerOnly:true。
+✗ 认为 DefinedSettings 可以直接整体覆盖/置 null —— 会清掉其它插件设置项。
+✗ SSTextArea 忘了引用 Unity.TextMeshPro（默认参数类型也需要）→ CS0012。
+✗ 认为配置文件不会自动生成 —— **正好相反：LabAPI 会自动写出默认配置**。
+    ConfigurationLoader.TryLoadConfig（L655-664）在文件不存在时 → TryCreateDefaultConfig → TrySaveConfig
+    直接写盘；properties.yml / permissions.yml 同样自动生成。
+    真实路径是 **configs\<Server.Port>\<插件名>\config.yml**（GetConfigDirectory，L710-712，
+    非 global 时按端口建子目录，例如 7777），不是 configs\<插件名>\；isGlobal=true 才落 configs\global\。
+    （2026-09-28 实测确认：configs\7777\EXPAS\config.yml 在插件首次加载的同一秒生成。）
+✗ 认为 RoleSpawnFlags.None 也会发装备 —— 需 AssignInventory(=1)，None=0 不发。
+✗ 认为后坐力/准星等客户端表现能由服务端插件改 —— RecoilPatternModule.OnShot 只在本地玩家侧订阅。
+
+────────────────────────────────────────────────────────────────
+5. 本地实机验证状态（截至 2026-09-28）
+────────────────────────────────────────────────────────────────
+已验证(运行中服务器日志 + 游戏截图)：
+  · SSS 面板注册成功、玩家能在面板里改值并实时生效；SSTextArea 文本区能刷新
+  · Hint 的 <color> 与 <align=right> 正常渲染（截图确认"右下角等级块"生效）
+  · 插件配置目录、玩家数据写盘、管理指令（控制台 vs 玩家身份分流）均正常
+未验证：<size>/<line-height>/<voffset> 的实际渲染效果；SSKeybindSetting/SSPlaintextSetting/
+        SSTwoButtonsSetting 的实际显示与回调。
+================================================================================

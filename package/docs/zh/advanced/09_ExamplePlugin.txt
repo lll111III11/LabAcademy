@@ -1,0 +1,276 @@
+﻿================================================================================
+SCP:SL LabAPI 完整示例插件源码（随文档实测编译通过）
+================================================================================
+用途: 本文件是《LabAPI API调用》文档套件的配套示例 —— 一个覆盖 00~03 号文档全部核心
+写法的完整可编译插件。本插件已在 LabApi v1.1.7.0 / 游戏服务器 build 6000.0.43 环境
+实测编译通过(引用官方 LabApi.dll + Assembly-CSharp.dll + CommandSystem.Core.dll),
+产物 13.5KB, 可直接部署到服务器运行。
+
+【真实服务器实测记录 (2026-09-01, LabApi v1.1.7.0 / build 6000.0.43)】
+  插件放入 plugins\global\ 并启动服务器后, 控制台/LocalAdmin 日志实测输出:
+    [LOADER] Successfully loaded ApiCheck
+    [ApiCheck] === 启动自检: 包装类 API 全部可读 ===
+    [ApiCheck] Player.List=0 Map.Rooms=0 Map.Doors=0 Map.Elevators=0
+    [ApiCheck] Map.Teslas=0 Map.Generators=0 Map.Pickups=0 Map.Ragdolls=0
+    [ApiCheck] Server.Port=7777 MaxPlayers=0 TPS=48.0 Round.Started=False Warhead.Exists=False
+    [ApiCheck] 配置加载验证: WelcomeText="API 文档验证插件已就绪!" BlockTutorialDamage=False
+    [ApiCheck] Enable() 完成, 事件已订阅, 命令 apicheck 已随 LabApi 自动注册
+    [LOADER] Successfully enabled 'ApiCheck', Version: 0.0.0.0, Author: 'LabAPI-Docs'
+  同时 configs\<端口>\ApiCheck\config.yml 被自动生成, [Description] 中文注释完整写回。
+  说明: ① 自检数值为 0 属正常 —— Enable() 在地图生成前执行, 服务器跑起来后
+        Map.Rooms 等即为真实值; ② LocalAdmin 控制台"插件列表"行的中文可能显示
+        乱码, 那是控制台 stdout 编码问题, Logger 日志行的中文完全正常, 不影响功能。
+
+覆盖的文档知识点:
+  00  插件基类 Plugin<TConfig> / 配置类 + [Description] / Logger / 权限扩展
+  01  事件写法一(静态事件 +=/-=, 含 ICancellableEvent 的 IsAllowed 取消)
+      事件写法二(CustomEventsHandler 子类 + RegisterEventsHandler)
+  02  包装类 API 现场调用(Player/Round/Server/Map/Warhead 的读与写)
+  03  命令系统(ICommand + IUsageProvider + 双 [CommandHandler] 自动注册)
+
+================================================================================
+编译方法 A —— 命令行 csc(最快, 无需建工程)
+================================================================================
+  1) 编译器用 Visual Studio / Build Tools 自带的 Roslyn csc:
+       <VS安装目录>\MSBuild\Current\Bin\Roslyn\csc.exe
+  2) 命令(<SRV> = 你的服务器安装目录):
+       csc /nologo /target:library /langversion:latest /out:ApiCheck.dll
+          /r:"<SRV>\SCPSL_Data\Managed\LabApi.dll"
+          /r:"<SRV>\SCPSL_Data\Managed\Assembly-CSharp.dll"
+          /r:"<SRV>\SCPSL_Data\Managed\CommandSystem.Core.dll"
+          /r:"<SRV>\SCPSL_Data\Managed\UnityEngine.CoreModule.dll"  ApiCheck.cs
+  3) 注意: 源码含中文注释/字符串, 文件必须保存为 UTF-8(带 BOM), 否则乱码。
+
+================================================================================
+编译方法 B —— Visual Studio / dotnet 工程(推荐)
+================================================================================
+  1) 新建 "类库(.NET Framework 4.8)" 项目, 把下方源码贴入 Class1.cs。
+  2) 添加引用上面 4 个 DLL(浏览到服务器 Managed 目录), 每个引用属性设 Copy Local=False。
+  3) 生成 → bin\Debug\net48\你的插件.dll。
+
+================================================================================
+部署与服务器端验证三步
+================================================================================
+  1) 把 ApiCheck.dll 放进 <AppData>\SCP Secret Laboratory\LabAPI\plugins\global\
+     (<AppData> = %APPDATA%), 重启服务器。
+  2) 控制台出现 "[ApiCheck] === 启动自检" 多行日志(实时列出房间/门/电梯/电塔/TPS/
+     端口/配置值) → 证明 Enable()、包装类只读 API、config.yml 自动加载全部生效。
+  3) RA 面板或服务器控制台输入: apicheck 或 apicheck <玩家名>
+     → 不带参数: 返回服务器实时状态(Round/Server/Map/Warhead 各项数值);
+     带玩家名: 对目标现场执行 SendHint / SendBroadcast / SendConsoleMessage /
+       AddItem / SetAmmo / SetRole / Heal / MaxHealth 等操作型 API 并逐行回报。
+     (RA 中建议给玩家组配 "apicheck.use" 自定义权限, 见 00 文档权限节;
+      服务器控制台 sender 默认放行一切权限检查)
+
+事件链路确认: 玩家加入 / 回合开始 / 核弹启动 / 命令执行 / 玩家死亡 / 回合结束
+都会输出带 [ApiCheck] 前缀的日志行, 在服务器日志里直观可见。
+验证完毕不需要时: 删除 DLL, 或在该插件 properties.yml 设 IsEnabled: false。
+默认配置不改变任何玩法(伤害拦截 BlockTutorialDamage 默认关闭)。
+
+============================= 完整源码 ApiCheck.cs =============================
+
+// ============================================================================
+// ApiCheck —— LabAPI 文档验证插件
+// 目的: 逐条验证文档《00~03》中记录的 API 写法在真实 LabApi v1.1.7.0 上可用。
+// 覆盖: Plugin<TConfig> 基类 / config.yml 配置 / 事件订阅写法一(静态事件) /
+//       写法二(CustomEventsHandler) / ICommand+IUsageProvider 命令(RA+控制台) /
+//       权限扩展方法 / Player/Round/Server/Map/Warhead 包装类现场调用。
+// 编译: csc /target:library /langversion:latest
+//       /r:LabApi.dll /r:Assembly-CSharp.dll /r:CommandSystem.Core.dll
+//       /r:UnityEngine.CoreModule.dll  ApiCheck.cs
+// ============================================================================
+using System;
+using System.Text;
+using CommandSystem;
+using LabApi.Events.Arguments.PlayerEvents;
+using LabApi.Events.Arguments.ServerEvents;
+using LabApi.Events.Arguments.WarheadEvents;
+using LabApi.Events.CustomHandlers;
+using LabApi.Events.Handlers;
+using LabApi.Features;
+using LabApi.Features.Permissions;
+using LabApi.Features.Wrappers;
+using LabApi.Loader.Features.Plugins;
+using PlayerRoles;
+using Logger = LabApi.Features.Console.Logger; // 避免与 UnityEngine.Logger 二义性
+
+namespace ApiCheck
+{
+    public class ApiCheckPlugin : Plugin<ApiCheckPlugin.PluginConfig>
+    {
+        public override string Name => "ApiCheck";
+        public override string Description => "LabAPI 文档验证插件: 事件+命令+包装类全链路";
+        public override string Author => "LabAPI-Docs";
+        public override Version RequiredApiVersion => LabApiProperties.CurrentVersion;
+
+        public class PluginConfig
+        {
+            [System.ComponentModel.Description("欢迎语(写入 config.yml 注释)")]
+            public string WelcomeText { get; set; } = "API 文档验证插件已就绪!";
+
+            [System.ComponentModel.Description("是否阻止 Tutorial 玩家受伤(验证 IsAllowed)")]
+            public bool BlockTutorialDamage { get; set; } = false;
+        }
+
+        private MainHandler handler;
+
+        public override void Enable()
+        {
+            // ---------- 写法一: 静态事件订阅 (文档 01) ----------
+            PlayerEvents.Joined += OnJoined;
+            ServerEvents.RoundStarted += OnRoundStarted;
+            ServerEvents.CommandExecuting += OnCommandExecuting;
+            PlayerEvents.Hurting += OnHurting;
+            WarheadEvents.Starting += OnWarheadStarting;
+
+            // ---------- 写法二: CustomEventsHandler 子类 (文档 01) ----------
+            handler = new MainHandler();
+            CustomHandlersManager.RegisterEventsHandler(handler);
+
+            // ---------- 启动自检: 现场读取一批包装类 API (文档 02) ----------
+            Logger.Info("[ApiCheck] === 启动自检: 包装类 API 全部可读 ===");
+            Logger.Info(string.Format(
+                "[ApiCheck] Player.List={0} Map.Rooms={1} Map.Doors={2} Map.Elevators={3}",
+                Player.List.Count, Map.Rooms.Count, Map.Doors.Count, Map.Elevators.Count));
+            Logger.Info(string.Format(
+                "[ApiCheck] Map.Teslas={0} Map.Generators={1} Map.Pickups={2} Map.Ragdolls={3}",
+                Map.Teslas.Count, Map.Generators.Count, Map.Pickups.Count, Map.Ragdolls.Count));
+            Logger.Info(string.Format(
+                "[ApiCheck] Server.Port={0} MaxPlayers={1} TPS={2:F1} Round.Started={3} Warhead.Exists={4}",
+                Server.Port, Server.MaxPlayers, Server.Tps, Round.IsRoundStarted, Warhead.Exists));
+            Logger.Info(string.Format(
+                "[ApiCheck] 配置加载验证: WelcomeText=\"{0}\" BlockTutorialDamage={1}",
+                Config.WelcomeText, Config.BlockTutorialDamage));
+            Logger.Info("[ApiCheck] Enable() 完成, 事件已订阅, 命令 apicheck 已随 LabApi 自动注册");
+        }
+
+        public override void Disable()
+        {
+            // ---------- 对称退订 (文档 01 强调) ----------
+            PlayerEvents.Joined -= OnJoined;
+            ServerEvents.RoundStarted -= OnRoundStarted;
+            ServerEvents.CommandExecuting -= OnCommandExecuting;
+            PlayerEvents.Hurting -= OnHurting;
+            WarheadEvents.Starting -= OnWarheadStarting;
+            CustomHandlersManager.UnregisterEventsHandler(handler);
+        }
+
+        private void OnJoined(PlayerJoinedEventArgs ev)
+        {
+            Logger.Info(string.Format("[ApiCheck] 事件 PlayerEvents.Joined: {0} ({1}) 加入",
+                ev.Player.Nickname, ev.Player.UserId));
+            ev.Player.SendHint(Config.WelcomeText, 5f);           // 文档02: SendHint
+        }
+
+        private void OnRoundStarted()
+        {
+            Logger.Info("[ApiCheck] 事件 ServerEvents.RoundStarted (无参委托写法)");
+            Server.SendBroadcast("[ApiCheck] 回合开始, 插件事件链路正常", 5);  // 文档02: 全服广播
+        }
+
+        private void OnHurting(PlayerHurtingEventArgs ev)
+        {
+            if (Config.BlockTutorialDamage && ev.Player != null && ev.Player.IsTutorial)
+                ev.IsAllowed = false;                              // 文档01: ICancellableEvent
+        }
+
+        private void OnWarheadStarting(WarheadStartingEventArgs ev)
+        {
+            Logger.Info(string.Format("[ApiCheck] 事件 WarheadEvents.Starting: 触发者={0}",
+                ev.Player == null ? "自动" : ev.Player.Nickname));
+        }
+
+        private void OnCommandExecuting(CommandExecutingEventArgs ev)
+        {
+            Logger.Info(string.Format("[ApiCheck] 事件 ServerEvents.CommandExecuting: {0} (参数{1}个)",
+                ev.CommandName, ev.Arguments.Count));
+        }
+    }
+
+    // ---------- 写法二: CustomEventsHandler (只 override 关心的事件) ----------
+    public class MainHandler : CustomEventsHandler
+    {
+        public override void OnPlayerDeath(PlayerDeathEventArgs ev)
+        {
+            Logger.Info(string.Format("[ApiCheck] CustomHandler.OnPlayerDeath: {0} 死亡, 凶手={1}",
+                ev.Player.Nickname, ev.Attacker == null ? "世界" : ev.Attacker.Nickname));
+        }
+
+        public override void OnServerRoundEnded(RoundEndedEventArgs ev)
+        {
+            Logger.Info(string.Format("[ApiCheck] CustomHandler.OnServerRoundEnded: 获胜方={0}", ev.LeadingTeam));
+        }
+    }
+
+    // ---------- 命令: RA面板 + 服务器控制台双入口 (文档 03) ----------
+    [CommandHandler(typeof(RemoteAdminCommandHandler))]
+    [CommandHandler(typeof(GameConsoleCommandHandler))]
+    public class ApiCheckCommand : ICommand, IUsageProvider
+    {
+        public string Command => "apicheck";
+        public string[] Aliases => new[] { "ac" };
+        public string Description => "LabAPI 文档验证: 现场调用文档中记录的 API";
+
+        public string[] Usage { get; } = new[] { "%player%" };
+
+        public bool Execute(ArraySegment<string> arguments, ICommandSender sender, out string response)
+        {
+            StringBuilder sb = new StringBuilder();
+            sb.AppendLine("=== LabAPI 文档 API 实测 ===");
+            // 只读包装类 (文档 02)
+            sb.AppendLine(string.Format("Round: 进行中={0} 时长={1:F0}s 总死亡={2}",
+                Round.IsRoundStarted, Round.Duration.TotalSeconds, Round.TotalDeaths));
+            sb.AppendLine(string.Format("Server: 在线={0}/{1} 保留位={2} TPS={3:F1} 友伤={4}",
+                Server.PlayerCount, Server.MaxPlayers, Server.ReservedSlots, Server.Tps, Server.FriendlyFire));
+            sb.AppendLine(string.Format("Map: 房间={0} 门={1} 电梯={2} 电塔={3} 尸体={4} 掉落物={5}",
+                Map.Rooms.Count, Map.Doors.Count, Map.Elevators.Count, Map.Teslas.Count,
+                Map.Ragdolls.Count, Map.Pickups.Count));
+            sb.AppendLine(string.Format("Warhead: 已爆炸={0} 倒计时中={1} 剩余{2:F0}s",
+                Warhead.IsDetonated, Warhead.IsDetonationInProgress, Warhead.DetonationTime));
+            // 权限扩展方法 (文档 00/03)
+            sb.AppendLine(string.Format("权限验证 sender.HasPermission(\"apicheck.use\") = {0}",
+                sender.HasPermission("apicheck.use")));
+
+            // 带参数: 对目标玩家现场执行一批文档写的操作型 API
+            if (arguments.Count > 0)
+            {
+                string name = arguments.Array[arguments.Offset];
+                if (Player.TryGetPlayersByName(name, out var list))
+                {
+                    foreach (Player p in list)
+                    {
+                        sb.AppendLine(string.Format("--- 目标: {0} ({1})", p.Nickname, p.UserId));
+                        sb.AppendLine(string.Format("    角色={0} 队伍={1} HP={2:F0}/{3:F0} 所在房间={4} 区域={5}",
+                            p.Role, p.Team, p.Health, p.MaxHealth, p.Room == null ? "无" : p.Room.Name.ToString(), p.Zone));
+                        p.SendHint("[ApiCheck] SendHint 验证 OK", 3f);
+                        p.SendConsoleMessage("[ApiCheck] SendConsoleMessage 验证 OK", "green");
+                        p.SendBroadcast("[ApiCheck] SendBroadcast 验证 OK", 3);
+                        Item it = p.AddItem(ItemType.Medkit);
+                        sb.AppendLine(string.Format("    AddItem(Medkit) => {0}",
+                            it == null ? "失败" : "成功 Serial=" + it.Serial));
+                        p.SetAmmo(ItemType.Ammo556x45, 100);
+                        sb.AppendLine(string.Format("    SetAmmo(556) => 当前={0}", p.GetAmmo(ItemType.Ammo556x45)));
+                        p.SetRole(RoleTypeId.Tutorial, RoleChangeReason.RemoteAdmin, RoleSpawnFlags.All);
+                        sb.AppendLine(string.Format("    SetRole(Tutorial) 完成, 当前={0}", p.Role));
+                        p.Heal(10f);
+                        sb.AppendLine(string.Format("    Heal(10) => HP={0:F0}", p.Health));
+                        sb.AppendLine(string.Format("    MaxHealth 可写: 改前={0:F0}", p.MaxHealth));
+                        p.MaxHealth = 200f;
+                        sb.AppendLine("    MaxHealth=200 完成");
+                    }
+                }
+                else
+                {
+                    response = "找不到玩家: " + name;
+                    return false;
+                }
+            }
+            else
+            {
+                sb.AppendLine("(带玩家名参数可现场测试物品/角色/治疗等操作型 API)");
+            }
+            response = sb.ToString();
+            return true;
+        }
+    }
+}

@@ -19,9 +19,9 @@ public sealed class LearnCommand : ICommand, IUsageProvider
 
     public string[] Aliases => new[] { "labacademy" };
 
-    public string Description => "LabAPI 学习模块：4 章入门（中/英/俄）";
+    public string Description => "LabAPI 学习模块：4 章入门 + 17 篇进阶（中/英/俄）";
 
-    public string[] Usage => new[] { "list", "1-4", "lang zh|en|ru" };
+    public string[] Usage => new[] { "list", "1-4", "adv", "adv 1-17", "lang zh|en|ru" };
 
     public bool Execute(ArraySegment<string> arguments, ICommandSender sender, out string response)
     {
@@ -60,6 +60,36 @@ public sealed class LearnCommand : ICommand, IUsageProvider
         string language = player != null
             ? LabAcademyPlugin.LanguageOf(player)
             : AcademyContent.Normalize(LabAcademyPlugin.Current?.Language);
+
+        if (first.Equals("adv", StringComparison.OrdinalIgnoreCase))
+        {
+            int advIndex;
+            if (arguments.Count >= 2 && int.TryParse(arguments.Array?[arguments.Offset + 1], out advIndex)
+                && advIndex >= 1 && advIndex <= AdvancedContent.Count)
+            {
+                if (player != null)
+                {
+                    LabAcademyPlugin.ShowAdvanced(player, advIndex - 1);
+                    response = "[LabAcademy] 进阶篇 " + advIndex + " 已推送（完整长文见学习包）。";
+                }
+                else
+                {
+                    response = LabAcademyPlugin.AdvancedText(advIndex - 1, language);
+                }
+                return true;
+            }
+
+            if (player != null)
+            {
+                LabAcademyPlugin.ShowAdvancedList(player);
+                response = "[LabAcademy] 进阶篇目录已推送（adv 1-" + AdvancedContent.Count + "）。";
+            }
+            else
+            {
+                response = LabAcademyPlugin.ListAdvancedText(language);
+            }
+            return true;
+        }
 
         if (first.Length == 0 || first.Equals("list", StringComparison.OrdinalIgnoreCase))
         {

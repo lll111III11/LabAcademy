@@ -1,0 +1,511 @@
+================================================================================
+SCP:SL 自定义 UI 全攻略 —— 官方 UI 系统逐行拆解（RA面板 + 客户端设置页）
+================================================================================
+整理日期: 2026-09-02 (12号文档 · 与 00-11 配套)
+编写方式: 由一人从源码中逐个提取 API 信息, 排编整理成册
+核心结论: 游戏有一套完整的【官方自定义 UI 系统】(ServerSpecificSettings),
+插件纯服务端就能给玩家发: 按钮/滑条/开关/下拉框/按键绑定/文本框/文本区,
+客户端免装任何东西。RA 面板本身也有四个官方扩展点。全部写法如下。
+
+================================================================================
+一、总览：四条 UI 扩展路线（先选对路）
+================================================================================
+  路线           面向谁      界面在哪                    功能量级
+  ─────────────────────────────────────────────────────────────────
+  ① SSS 设置页   全体玩家    ESC→设置→"服务器设置"标签页  ★★★★★ 全套控件
+  ② RA 信息面板  管理员      RA玩家搜索框(输入关键词)     ★★★  文本+剪贴板按钮
+  ③ RA 列表装饰  管理员      RA左侧玩家列表               ★★   改行内容/徽章
+  ④ 假人操作按钮 管理员      RA选中假人后的操作区         ★★★  真按钮+回调
+
+  ★ 重要认知: RA 面板的窗体布局是 Unity 资源(不在代码里), 插件无法给它"加窗体";
+  但以上四个点全是官方留的口子, 全部服务端可用, 客户端零修改。
+  日常说的"插件 UI"绝大多数场景用 ① 就够了——它就是干这个的官方系统。
+
+================================================================================
+二、路线① SSS 设置页 —— 官方自定义 UI 系统（主战场）
+================================================================================
+[原理] 服务器把"控件清单"序列化成网络消息发给客户端 → 客户端在
+ESC→设置→服务器设置 标签页里渲染出来 → 玩家操作实时回传服务器。
+位置: UserSettings.ServerSpecific 命名空间 (全部在 Assembly-CSharp)
+
+[核心入口] ServerSpecificSettingsSync 静态类:
+  ServerSpecificSettingsSync.DefinedSettings = 控件数组;   // 定义界面
+  ServerSpecificSettingsSync.SendToAll();                  // 发给全体
+  ServerSpecificSettingsSync.SendToPlayer(hub);            // 发给某人
+  ServerSpecificSettingsSync.SendToPlayersConditionally(filter);  // 条件发送
+  ServerSpecificSettingsSync.SendOnJoinFilter = h => ...;  // 玩家进服自动发(过滤)
+  事件: ServerOnSettingValueReceived += (hub, setting) => {}   // ★玩家操作回传
+  事件: ServerOnStatusReceived += (hub, status) => {}       // 打开/关闭设置页
+  查询: GetSettingOfUser<T>(hub, id) / TryGetSettingOfUser / IsTabOpenForUser(hub)
+  清空: DefinedSettings = null; SendToAll();                // 官方卸载套路
+
+[8 种控件 + 构造函数] (全部: id 传 null 则自动用标签哈希; 显式 int 更稳)
+  new SSGroupHeader("分组标题", reducedPadding: false, "提示")
+      —— 分节标题, ReducedPadding=紧凑模式
+  new SSTextArea(null, "内容文本", FoldoutMode, "折叠时标题", 对齐方式)
+      —— 纯文本区(可折叠), 支持\n和富文本;
+      [已校验 2026-09-28] FoldoutMode 共 **5** 个: NotCollapsable / CollapseOnEntry /
+      ExtendOnEntry / CollapsedByDefault / ExtendedByDefault (原文档只列了 3 个, G_73110-73117)
+  new SSButton(id, "标签", "按钮文字", holdTimeSeconds, "提示")
+      —— 按钮! holdTimeSeconds=按住N秒才算按下(防误触,可null);
+      按下后 SyncLastPress(Stopwatch) 自动重置计时
+  new SSTwoButtonsSetting(id, "标签", "选项A文字", "选项B文字", defaultIsB, "提示")
+      —— 二选一开关; 读 SyncIsB(bool) / SyncIsA
+  new SSSliderSetting(id, "标签", min, max, defaultValue, integer: true,
+      "0.##", "{0}", "提示")
+      —— 滑条; 读 SyncFloatValue/SyncIntValue; FinalDisplayFormat 控制显示
+  new SSDropdownSetting(id, "标签", new[]{"选项1","选项2"}, 默认索引,
+      DropdownEntryType.Regular, "提示")
+      —— 下拉框; 读 SyncSelectionIndexValidated / SyncSelectionText;
+      [已校验 2026-09-28] DropdownEntryType 共 **5** 个: Regular 普通 / Scrollable 滚动 /
+      ScrollableLoop 滚动循环 / Hybrid 混合 / HybridLoop 混合循环 (原文档只列了 3 个, G_72216-72222)
+  new SSPlaintextSetting(id, "标签", "占位符", 字符上限,
+      TMP_InputField.ContentType.Standard, "提示")
+      —— 文本输入框; 读 SyncInputText; ContentType 还可设密码/数字等
+  new SSKeybindSetting(id, "标签", KeyCode.F, preventInteractionOnGui: true,
+      allowSpectatorTrigger: true, "提示")
+      —— 按键绑定! 玩家自己改键; 读 SyncIsPressed(正按着)
+      + AssignedKeyCode(玩家实际绑的键)
+
+[运行时动态更新] (界面已显示也能改, 全部可带 receiveFilter 只发部分人)
+  setting.SendLabelUpdate("新标签")           改标签文字
+  setting.SendHintUpdate("新提示")             改悬停提示
+  setting.SendUpdate(newLabel, newHint)       一起改
+  每种控件还有专属更新 —— [已校验 2026-09-28 重要修正]:
+  ★ SendValueUpdate 系列(SSSliderSetting/SSDropdownSetting/SSTwoButtonsSetting/SSPlaintextSetting)
+    的函数体第一句就是 `if (!IsServerOnly) return;` —— 也就是说**只有创建时传 isServerOnly:true
+    的控件**调用它才会发送, 普通控件调用后什么都不发生(静默失效)。
+    源码: G_72779(Slider) / G_72287(Dropdown) / G_73204(TwoButtons) / G_72587(Plaintext)
+    它是"服务端单向广播/回写"的通道: 值不写玩家 PlayerPrefs(G_74364)、下发时不继承玩家旧值(G_72920)、
+    客户端只对 server-only 控件接受服务端回写(G_72376/72385 等)。
+  ★ 非 server-only 控件请用各自的 Update 系列:
+  slider.SendSliderUpdate(...)                改滑条值
+  dropdown.SendDropdownUpdate(new[]{...})     改下拉选项
+  twoBtn.SendTwoButtonUpdate("新A","新B")      改两个按钮文字
+  button.SendButtonUpdate("新文字", 2f)        改按钮文字/按住时长
+  textarea.SendTextUpdate("新内容")            改文本区内容(SSTextArea, 底层 = SendLabelUpdate)
+  plaintext.SendPlaintextUpdate("新文本") / SendClearRequest()
+
+[isServerOnly 的真实语义(原文缺失, 现补)]
+  · 值不落玩家本地 PlayerPrefs(G_74364), 且下发时不继承玩家旧值、直接给默认(G_72920)
+  · 客户端只对 isServerOnly 的控件接受服务端回写 → 这正是把滑条/下拉当"只读状态条/数据条"的官方途径
+  · SSKeybindSetting **没有** isServerOnly 参数
+
+[CollectionId —— 跨服务器共享玩家选择]
+  构造参数 collectionId (默认 byte.MaxValue = 不共享); 范围 0-19 (MaxCollections=20, G_71662)
+  [已校验 2026-09-28 更正] 共享维度是**同一个账号**, 不是"同 IP":
+    GeneratePrefsKey(G_71812-71835) —
+      · CollectionId < 20 → key = "SrvSp_" + FavoriteAndHistory.AccountIDLastJoined + "_" + CollectionId + …
+      · 否则          → key = "SrvSp_" + ServerSpecificSettingsSync.CurServerPrefsKey
+                              (= FavoriteAndHistory.ServerIDLastJoined) + …
+    即 0-19 的选择跟着**玩家账号**走(同一账号在不同服务器都生效), 而不是跟着服务器 IP; 值存玩家本地 PlayerPrefs。
+  例: 多服务器共享玩家偏好(语言/公告开关)时用。
+
+[ResponseMode —— 控件是否回传]
+  [已校验 2026-09-28] 类型全名是 **ServerSpecificSettingBase.UserResponseMode**(G_71655),
+  `ResponseMode` 只是属性名, 别拿它当类型用。
+  各控件 override 点: SSGroupHeader(G_72416) 与 SSTextArea(G_73112) = None,
+  SSButton(G_72138) = ChangeOnly, 其余走基类默认 AcquisitionAndChange(G_71666)。
+  None: 纯展示(GroupHeader/TextArea) / ChangeOnly: 变更才回传(SSButton)
+  AcquisitionAndChange: 打开设置页先回传当前值+变更回传(其余控件默认)
+
+[实战模板 —— 最小可用 SSS 插件]
+  using UserSettings.ServerSpecific;
+  public override void Enable()
+  {
+      ServerSpecificSettingsSync.DefinedSettings = new ServerSpecificSettingBase[]
+      {
+          new SSGroupHeader("我的菜单"),
+          new SSButton(100, "回血", "点我", 1f, "按住1秒回30血"),
+          new SSSliderSetting(101, "最大生命", 50f, 300f, 100f, true, "0", "{0} HP")
+      };
+      ServerSpecificSettingsSync.SendToAll();
+      ServerSpecificSettingsSync.ServerOnSettingValueReceived += (hub, s) =>
+      {
+          Player p = Player.Get(hub);
+          switch (s.SettingId)
+          {
+              case 100: p?.Heal(30f); break;
+              case 101: if (s is SSSliderSetting sl && p != null) p.MaxHealth = sl.SyncIntValue; break;
+          }
+      };
+  }
+  // 卸载: DefinedSettings = null; SendToAll();
+
+[官方六套示例] RA 命令 sssimplementationexample <0-5> 直接试 (别名 sssexample):
+  0=全控件展示 1=按键技能(加血/加速技能) 2=文本区 3=多页分页 4=图元生成器 5=光源生成器
+  stop 参数关闭当前示例。源码: UserSettings.ServerSpecific.Examples\
+
+[分页技巧] (SSPagesExample 官方套路, 设置多到一页放不下时用):
+  1) 顶部放一个 SSDropdownSetting 当"页码选择器"(HybridLoop 循环滚动)
+  2) 每页 = 固定头部(页码选择器+置顶控件) + SSGroupHeader(页名) + 本页控件
+     → GenerateCombinedEntries 拼成完整数组
+  3) ServerOnSettingValueReceived 里识别页码选择器 →
+     ServerSpecificSettingsSync.SendToPlayer(hub, 该页.CombinedEntries) 换页
+  4) 记录 _lastSentPages 防止重复发同页
+
+[按键技能套路] (SSAbilitiesExample 官方套路, 做主动技能用它):
+  1) enum SettingId { 技能键=0, 模式开关=1 } —— 用枚举当ID, 一目了然
+  2) SSKeybindSetting(键) + SSTwoButtonsSetting("Hold"/"Toggle"模式)
+  3) 回调里: SyncIsPressed == true → 开技能 / false → 关技能
+     Toggle 模式: 按一下取反
+  4) StaticUnityMethods.OnUpdate += 每帧逻辑(如持续扣血)
+  5) PlayerRoleManager.OnRoleChanged → 换角色强制关技能
+
+================================================================================
+三、路线② RA 关键词信息面板（管理员的"自定义窗口"）
+================================================================================
+[原理] RA 玩家搜索框其实发的是 "$1 <完整?> <搜索词>" 请求; 搜不到玩家时,
+LabApi 触发 PlayerEvents.RequestedCustomRaInfo —— 插件可以接管这个"空白",
+往 InfoBuilder 里写什么, RA 面板的信息区就显示什么 = 免费的自定义面板。
+
+[LabApi 事件参数] PlayerRequestedCustomRaInfoEventArgs:
+  ev.Player                发起请求的管理员
+  ev.SelectedIdentifiers   string[] 搜索词(第一个就是关键词)
+  ev.InfoBuilder           StringBuilder —— 往里 AppendLine 就是面板内容
+  ev.SetClipboardText("按钮文字", "复制内容", 0)  → 返回富文本链接字符串,
+                           Append 进 InfoBuilder = 一个"点击复制"按钮(0-2三个)
+
+[模板]
+  PlayerEvents.RequestedCustomRaInfo += ev =>
+  {
+      string key = ev.SelectedIdentifiers?.FirstOrDefault() ?? "";
+      if (!key.Equals("menu", StringComparison.OrdinalIgnoreCase)) return;
+      ev.InfoBuilder.AppendLine("<color=yellow>== 服务器面板 ==</color>");
+      ev.InfoBuilder.AppendLine($"在线: {Player.List.Count}/{Server.MaxPlayers}");
+      ev.InfoBuilder.AppendLine(ev.SetClipboardText("复制在线人数", $"当前 {Player.List.Count} 人", 0));
+  };
+  // 管理员在 RA 搜索框输入 menu → 面板出现; 输入 menu2 可以做第二页
+  // 支持富文本 <color=xx> <b> <i>; 完整玩家面板走 RaPlayer(DataId=1)不经过这里
+
+================================================================================
+四、路线③ RA 玩家列表装饰（改玩家行的显示）
+================================================================================
+  PlayerEvents.RaPlayerListAddingPlayer += ev =>
+  {
+      // ev.Player 列表里的玩家 / ev.Target 同 / ev.Body 该行正文 / ev.Prefix 前缀
+      // ev.InOverwatch / ev.IsMuted 徽章 / ev.IsAllowed=false 隐藏该行
+      if (ev.Player != null && ev.Player.UserId == "xxx@steam")
+          ev.Body = ev.Body.Replace("</color>", " <color=gold>★VIP</color></color>");
+  };
+  行正文结构: <color={RA_ClassColor}>(ID) 昵称</color> —— Replace 即可插入标记
+  相关: PlayerRequestingRaPlayerList(可改排序/取消整个请求)
+
+================================================================================
+五、路线④ 假人操作按钮（RA 面板里的真按钮）
+================================================================================
+[原理] RA 选中假人(Dummy)时, 操作区会显示按钮列表; 数据来自
+DummyActionCollector.ServerGetActions(假人) → 假人 GameObject 上的
+IRootDummyActionProvider 组件 → 插件实现该接口并挂上去, 按钮就出现。
+按钮按下 → 客户端发 "dummies action <玩家> <组> <动作>" RA 命令 →
+服务端 ActionDummyCommand 匹配名字 → 执行插件的 Action() 委托。(全链路已验证)
+
+[插件写法 —— 组件 + 挂载]
+  using NetworkManagerUtils.Dummies;
+  public class MyDummyActions : MonoBehaviour, IRootDummyActionProvider
+  {
+      public bool DummyActionsDirty { get; set; } = true;
+      public void PopulateDummyActions(Action<DummyAction> addAction, Action<string> addCategory)
+      {
+          addCategory("我的按钮组");                          // null动作 = 分组标题
+          addAction(new DummyAction("全体治疗", () =>         // 有动作 = 按钮
+          {
+              foreach (Player p in Player.ReadyList) p.Heal(30f);
+          }));
+      }
+  }
+  // 挂载时机 —— 越早越好(DummyActionCollector 首次查询会缓存组件列表):
+  PlayerEvents.Joined += ev => { if (ev.Player.IsDummy)
+      ev.Player.GameObject.AddComponent<MyDummyActions>(); };
+  // 保险: RoundStarted 时扫一遍 Player.DummyList 补挂
+  // 按钮变化时把 DummyActionsDirty = true 强制刷新缓存
+
+[假人生成/管理] (NetworkManagerUtils.Dummies)
+  DummyUtils.SpawnDummy("昵称") → ReferenceHub     生成假人
+  DummyUtils.DestroyAllDummies()                   全部销毁
+  DummyUtils.DummyGroup                            假人默认用户组(徽章)
+  RA 命令: dummies spawn/list/destroy(内置)
+  假人 = Player.DummyList 里的 Player(IsDummy=true), 也是 ReferenceHub
+
+================================================================================
+六、演示插件 RAUIDemo（四路合一, 已实测编译通过）
+================================================================================
+  完整源码见随文档分发的 RAUIDemo.cs（编译产物 13KB, ExitCode 0）。
+  功能: ① SSS 全控件交互菜单(回血按钮/最大生命滑条/友伤开关/效果下拉/
+  快捷键/留言板→全服广播) ② RA 搜 menu 出信息面板+复制按钮
+  ③ VIP★列表标记 ④ 假人挂"全体治疗/回合统计"按钮。
+
+  编译命令(csc, 注意引用必须带全):
+    csc /nologo /target:library /langversion:latest /out:RAUIDemo.dll
+       /r:"<服务器>\SCPSL_Data\Managed\LabApi.dll"
+       /r:"...\Assembly-CSharp.dll" /r:"...\UnityEngine.CoreModule.dll"
+       /r:"...\Unity.TextMeshPro.dll" /r:"...\netstandard.dll"
+       /r:"...\Mirror.dll" /r:"...\CommandSystem.Core.dll"  RAUIDemo.cs
+
+================================================================================
+七、编译坑速记（实测踩过, 逐条验证）
+================================================================================
+  1) CS0012 "类型Object在未引用的程序集netstandard 2.1中定义"
+     → 原因: Unity6 的 Assembly-CSharp 按 netstandard2.1 编译, 一旦直接
+       使用其公开签名里的 System.Action(如 DummyAction/IRootDummyActionProvider)
+       就要求补 /r:netstandard.dll —— 游戏服务器 Managed 目录里就有, 直接引!
+  2) CS0012 Mirror/CommandSystem.Core 同理 —— MonoBehaviour 继承链
+     (NetworkBehaviour 在 Mirror.dll) 和 ICommandSender(CommandSystem.Core.dll)
+     → 一并加引用。插件引用全套 = LabApi + Assembly-CSharp +
+     UnityEngine.CoreModule + Unity.TextMeshPro(SSS文本框需要) + netstandard +
+     Mirror + CommandSystem.Core, 七件套。
+  3) 源码含中文必须 UTF-8 带 BOM, 否则乱码。
+  4) RoleTypeId/KeyCode 等记得 using PlayerRoles / UnityEngine。
+
+================================================================================
+八、为什么不能"给 RA 面板加新窗体"？（技术边界说明）
+================================================================================
+  RA 面板的窗体/按钮布局编译在客户端 Unity 资源里, 服务端插件只能通过
+  数据流($DataId 协议)与其交互, 没有官方接口添加新窗口类型。
+  ★ 但是: 新 DataId 处理器其实注册得进去 ——
+  CommunicationProcessor.ServerCommunication 是 public static Dictionary,
+  可写! 谐和(Harmony)都不用: ServerCommunication.Add(10, new MyHandler())
+  就能注册 $10 请求处理器 —— 然而原版客户端 UI 不会主动发 $10,
+  只有改客户端或玩家手动在控制台打 "$10 ..." 才触发, 所以价值有限,
+  想要客户端主动发请求 = 必须走前述四条官方路线。
+================================================================================
+
+================================================================================
+附：RAUIDemo 完整源码（与实测编译部署的 DLL 逐字一致）
+编译引用七件套见上文第三节末尾; 源码必须存 UTF-8 带 BOM。
+================================================================================
+
+// ============================================================================
+// RAUIDemo —— RA 面板 + 客户端自定义 UI 四合一演示插件
+// 路线1: SSS 官方自定义UI (ESC→设置→服务器设置: 按钮/滑条/开关/下拉/按键/文本框)
+// 路线2: RA面板关键词信息面板 (RA玩家搜索框输入 menu)
+// 路线3: RA玩家列表装饰 (RaPlayerListAddingPlayer 加★VIP标记)
+// 路线4: RA面板假人操作按钮 (IRootDummyActionProvider 组件)
+// 编译: csc /target:library /r:LabApi.dll /r:Assembly-CSharp.dll
+//       /r:UnityEngine.CoreModule.dll /r:Unity.TextMeshPro.dll RAUIDemo.cs
+// ============================================================================
+using System;
+using System.Linq;
+using System.Text;
+using LabApi.Events.Arguments.PlayerEvents;
+using LabApi.Events.Handlers;
+using LabApi.Features;
+using LabApi.Features.Wrappers;
+using LabApi.Loader.Features.Plugins;
+using NetworkManagerUtils.Dummies;
+using TMPro;
+using UnityEngine;
+using UserSettings.ServerSpecific;
+using Logger = LabApi.Features.Console.Logger;
+
+namespace RAUIDemo
+{
+    public class RAUIDemoPlugin : Plugin<RAUIDemoPlugin.PluginConfig>
+    {
+        // SSS 控件固定 ID (官方 SSAbilitiesExample 同款套路: 枚举/int)
+        private const int IdHealButton = 100;
+        private const int IdMaxHpSlider = 101;
+        private const int IdFfToggle = 102;
+        private const int IdEffectDropdown = 103;
+        private const int IdDanceKey = 104;
+        private const int IdMessageBoard = 105;
+
+        public override string Name => "RAUIDemo";
+        public override string Description => "RA面板+客户端自定义UI四合一演示";
+        public override string Author => "LabAPI-Docs";
+        public override Version RequiredApiVersion => new Version(LabApiProperties.CompiledVersion);
+
+        public class PluginConfig
+        {
+            [System.ComponentModel.Description("RA列表加★标记的玩家UserId(留空不标记)")]
+            public string VipUserId { get; set; } = "";
+        }
+
+        public override void Enable()
+        {
+            // ---------- 路线1: 客户端设置页 UI ----------
+            ServerSpecificSettingsSync.DefinedSettings = BuildSssMenu();
+            ServerSpecificSettingsSync.SendToAll();
+            ServerSpecificSettingsSync.ServerOnSettingValueReceived += OnSssValue;
+            ServerSpecificSettingsSync.ServerOnStatusReceived += OnSssStatus;
+
+            // ---------- 路线2: RA 关键词信息面板 ----------
+            PlayerEvents.RequestedCustomRaInfo += OnCustomRaInfo;
+
+            // ---------- 路线3: RA 玩家列表装饰 ----------
+            PlayerEvents.RaPlayerListAddingPlayer += OnRaListAdding;
+
+            // ---------- 路线4: 假人操作按钮 ----------
+            PlayerEvents.Joined += OnJoined;
+            ServerEvents.RoundStarted += OnRoundStarted;
+
+            Logger.Info("[RAUIDemo] 启用完成 → ①ESC设置页有'服务器设置'标签 ②RA搜索框输 menu ③选中假人看插件按钮");
+        }
+
+        public override void Disable()
+        {
+            ServerSpecificSettingsSync.ServerOnSettingValueReceived -= OnSssValue;
+            ServerSpecificSettingsSync.ServerOnStatusReceived -= OnSssStatus;
+            PlayerEvents.RequestedCustomRaInfo -= OnCustomRaInfo;
+            PlayerEvents.RaPlayerListAddingPlayer -= OnRaListAdding;
+            PlayerEvents.Joined -= OnJoined;
+            ServerEvents.RoundStarted -= OnRoundStarted;
+            ServerSpecificSettingsSync.DefinedSettings = null;
+            ServerSpecificSettingsSync.SendToAll();   // 官方卸载套路: 清空重发
+        }
+
+        // ==================== 路线1: SSS 菜单 ====================
+        private ServerSpecificSettingBase[] BuildSssMenu()
+        {
+            return new ServerSpecificSettingBase[]
+            {
+                new SSGroupHeader("我的服务器 - 交互面板"),
+                new SSTextArea(null,
+                    "这是插件通过官方 UI 系统(ServerSpecificSettings)发送的自定义界面。\n玩家在 ESC → 设置 → 服务器设置 中操作, 改动实时回传服务器。",
+                    SSTextArea.FoldoutMode.ExtendedByDefault),
+                new SSButton(IdHealButton, "自我治疗", "点我回血", 1f, "按住1秒触发, 回30血"),
+                new SSSliderSetting(IdMaxHpSlider, "最大生命值", 50f, 300f, 100f, true, "0", "{0} HP"),
+                new SSTwoButtonsSetting(IdFfToggle, "友军伤害", "关闭", "开启", false,
+                    "开关型设置, 服务器全局生效"),
+                new SSDropdownSetting(IdEffectDropdown, "给自己上效果", new[] { "移速加成", "无敌5秒", "清空效果" }, 0),
+                new SSKeybindSetting(IdDanceKey, "打招呼快捷键", KeyCode.F, true, true,
+                    "绑定一个键, 按下时服务器收到通知"),
+                new SSPlaintextSetting(IdMessageBoard, "留言板", "写点什么...", 32),
+                new SSGroupHeader("说明", true, "以上控件全部由服务端插件定义, 客户端无需安装任何东西。")
+            };
+        }
+
+        private void OnSssValue(ReferenceHub hub, ServerSpecificSettingBase setting)
+        {
+            Player p = Player.Get(hub);
+            switch (setting.SettingId)
+            {
+                case IdHealButton:
+                    p?.Heal(30f);
+                    p?.SendHint("[UI] 已回血 30", 3f);
+                    Logger.Info($"[RAUIDemo] SSS按钮按下: {p?.Nickname}");
+                    break;
+                case IdMaxHpSlider:
+                    if (setting is SSSliderSetting s && p != null)
+                    {
+                        p.MaxHealth = s.SyncIntValue;
+                        p.SendHint($"[UI] 最大生命已设为 {s.SyncIntValue}", 2f);
+                    }
+                    break;
+                case IdFfToggle:
+                    if (setting is SSTwoButtonsSetting t)
+                    {
+                        Server.FriendlyFire = t.SyncIsB;
+                        Logger.Info($"[RAUIDemo] SSS开关: 友伤={t.SyncIsB} (由 {p?.Nickname} 切换)");
+                    }
+                    break;
+                case IdEffectDropdown:
+                    if (setting is SSDropdownSetting d && p != null)
+                    {
+                        switch (d.SyncSelectionIndexValidated)
+                        {
+                            case 0: p.EnableEffect<CustomPlayerEffects.MovementBoost>(5, 15f); break;
+                            case 1: p.IsGodModeEnabled = true; break;
+                            case 2: p.DisableAllEffects(); p.IsGodModeEnabled = false; break;
+                        }
+                        p.SendHint($"[UI] 已选: {d.SyncSelectionText}", 2f);
+                    }
+                    break;
+                case IdDanceKey:
+                    if (setting is SSKeybindSetting k && k.SyncIsPressed)
+                        p?.SendHint("[UI] 快捷键按下!", 2f);
+                    break;
+                case IdMessageBoard:
+                    if (setting is SSPlaintextSetting txt && !string.IsNullOrEmpty(txt.SyncInputText))
+                    {
+                        Server.SendBroadcast($"[留言] {p?.Nickname}: {txt.SyncInputText}", 8);
+                        Logger.Info($"[RAUIDemo] 留言板: {p?.Nickname} → {txt.SyncInputText}");
+                    }
+                    break;
+            }
+        }
+
+        private void OnSssStatus(ReferenceHub hub, SSSUserStatusReport status)
+        {
+            if (status.TabOpen)
+                Logger.Info($"[RAUIDemo] {Player.Get(hub)?.Nickname} 打开了服务器设置页");
+        }
+
+        // ==================== 路线2: RA 关键词面板 ====================
+        private void OnCustomRaInfo(PlayerRequestedCustomRaInfoEventArgs ev)
+        {
+            string key = (ev.SelectedIdentifiers != null && ev.SelectedIdentifiers.Length > 0)
+                ? ev.SelectedIdentifiers[0] : "";
+            if (!string.Equals(key, "menu", StringComparison.OrdinalIgnoreCase))
+                return;
+
+            StringBuilder b = ev.InfoBuilder;
+            b.AppendLine("<color=yellow>===== 服务器信息面板(插件注入) =====</color>");
+            b.AppendLine($"在线: {Player.List.Count}/{Server.MaxPlayers}    TPS: {Server.Tps:F1}");
+            b.AppendLine($"回合: {(Round.IsRoundStarted ? Round.Duration.TotalSeconds.ToString("F0") + "s" : "未开始")}");
+            b.AppendLine($"地图: 房间{Map.Rooms.Count} 门{Map.Doors.Count} 电梯{Map.Elevators.Count} 电塔{Map.Teslas.Count}");
+            b.AppendLine($"假人: {Player.DummyList.Count()} 个 (选中假人可见插件操作按钮)");
+            b.AppendLine("<color=#888888>玩家在ESC→设置→服务器设置 可操作自定义UI</color>");
+            // 剪贴板按钮: 点击后把文本写入管理员剪贴板
+            string link = ev.SetClipboardText("点我复制服务器状态",
+                $"在线{Player.List.Count}/{Server.MaxPlayers} TPS {Server.Tps:F0}", 0);
+            b.AppendLine(link);
+            Logger.Info($"[RAUIDemo] RA关键词面板已展示给 {ev.Player?.Nickname}");
+        }
+
+        // ==================== 路线3: RA 玩家列表装饰 ====================
+        private void OnRaListAdding(PlayerRaPlayerListAddingPlayerEventArgs ev)
+        {
+            if (string.IsNullOrEmpty(Config.VipUserId))
+                return;
+            if (ev.Player != null && ev.Player.UserId == Config.VipUserId)
+                ev.Body = ev.Body.Replace("</color>", " <color=gold>★VIP</color></color>");
+        }
+
+        // ==================== 路线4: 假人操作按钮 ====================
+        private void OnJoined(PlayerJoinedEventArgs ev)
+        {
+            if (ev.Player.IsDummy)
+                AttachDummyActions(ev.Player);
+        }
+
+        private void OnRoundStarted()
+        {
+            foreach (Player p in Player.DummyList)
+                AttachDummyActions(p);
+        }
+
+        private void AttachDummyActions(Player dummy)
+        {
+            if (dummy?.GameObject == null)
+                return;
+            if (dummy.GameObject.GetComponent<DemoDummyActions>() != null)
+                return;
+            dummy.GameObject.AddComponent<DemoDummyActions>();
+            Logger.Info($"[RAUIDemo] 已为假人 {dummy.Nickname} 挂载 RA 操作按钮组件");
+        }
+    }
+
+    // IRootDummyActionProvider 组件: 挂在假人 GameObject 上,
+    // RA 面板选中该假人 → "操作"区出现按钮组 → 点击经 dummies action 命令路由回服务端委托
+    public class DemoDummyActions : MonoBehaviour, IRootDummyActionProvider
+    {
+        public bool DummyActionsDirty { get; set; } = true;
+
+        public void PopulateDummyActions(Action<DummyAction> addAction, Action<string> addCategory)
+        {
+            addCategory("插件演示按钮");
+            addAction(new DummyAction("全体治疗", () =>
+            {
+                foreach (Player p in Player.ReadyList)
+                    p.Heal(30f);
+                Server.SendBroadcast("[假人按钮] 全体治疗已触发", 5);
+                Logger.Info("[RAUIDemo] 假人按钮: 全体治疗");
+            }));
+            addAction(new DummyAction("回合统计", () =>
+            {
+                Logger.Info($"[RAUIDemo] 假人按钮: 回合 {Round.Duration.TotalSeconds:F0}s 死亡{Round.TotalDeaths}");
+            }));
+        }
+    }
+}

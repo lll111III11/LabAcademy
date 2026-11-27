@@ -1,0 +1,119 @@
+﻿================================================================================
+SCP:SL 游戏本体 API 关键系统速查
+================================================================================
+素材: 游戏程序集 Assembly-CSharp 代码 (server build 6000.0.43, 全部命名空间见 05 总表)
+配套: NorthwoodLib(工具库) / CommandSystem.Core(命令接口, 见06) / firstpass(MEC协程等)
+全量成员索引: 07_游戏本体API全量成员索引.txt (每个类的 public 成员全列)
+
+================================================================================
+一、命名空间地图（服务器版 Assembly-CSharp, 按功能分组）
+================================================================================
+[角色系统] PlayerRoles(31) + 子命名空间:
+  FirstPersonControl(FPC人体角色移动/网络消息/出生点/第三人称)
+  PlayableScps(每个SCP一个子命名空间: Scp049/049的Zombies/079(摄像头地图GUI)/
+    096/106/1507/173/3114/939(Mimicry拟态/Ripples) + HumeShield休姆盾 + HUDs)
+  Ragdolls(尸体) RoleAssign(发角色) Spectating(观战36文件) Voice(角色语音)
+  Subroutines(角色子程序) Visibility(可见性) SpawnData Blood Filmmaker(导演模式)
+[生命/伤害] PlayerStatsSystem(40文件):
+  伤害句柄类(全部继承 DamageHandlerBase):
+    StandardDamageHandler(标准: HP→AHP→HumeShield 计算链)
+    FirearmDamageHandler(枪械) ExplosionDamageHandler(爆炸) WarheadDamageHandler(核弹)
+    Scp049/096/ScpDamageHandler(各SCP) RecontainmentDamageHandler(收容)
+    MicroHidDamageHandler JailbirdDamageHandler DisruptorDamageHandler
+    Scp018DamageHandler GrayCandyDamageHandler MarshmallowDamageHandler
+    SilentDamageHandler(无播报) CustomReasonDamageHandler(自定义死因!)
+    CustomReasonFirearmDamageHandler UniversalDamageHandler AttackerDamageHandler
+  属性模块(StatBase系): HealthStat AhpStat HumeShieldStat StaminaStat AdminFlagsStat
+  PlayerStats: hub.playerStats.GetModule<T>() 取模块
+[背包/物品] InventorySystem(100+文件):
+  Inventory(每玩家) InventoryExtensions(核心静态扩展, 见下) Items.* 各物品类
+  Items.Firearms(枪械+配件35文件+模块63文件) Items.Keycards(32文件钥匙卡)
+  Items.Usables(可用物/SCP330糖/SCP244/SCP1344/SCP1576) Items.ThrowableProjectiles
+  Items.Armor Items.Radio Items.MicroHID Items.Jailbird Disarming(铐人)
+  Searching(搜身/搜柜) Configs(配给表) GUI(客户端UI)
+  InventoryExtensions 关键方法(服务器端, LabApi 包装类的底层):
+    ServerAddItem(inv, type, addReason, itemSerial=0, pickup=null) → ItemBase
+    ServerRemoveItem(inv, itemSerial, ipb)
+    ServerDropItem(inv, itemSerial) → ItemPickupBase
+    ServerCreatePickup(item, PickupSyncInfo?, position[, rotation], spawn=true)
+    ServerAddAmmo/ServerSetAmmo/GetCurAmmo
+    TryGetInventoryItem / TryGetTemplate<T>(ItemType) / GetTemplate<T>
+    GrantCandy(hub, candyId, reason) → Scp330Bag
+    事件: OnItemAdded / OnItemRemoved / OnInventoryDropped
+[地图生成] MapGeneration: SeedSynchronizer(种子) Rooms(RoomIdentifier) Distributors
+  (储物柜/抽屉分配) RoomConnectors(门/通道) Decoration Clutter Holidays(节日装饰)
+  Scenarios Spawnables StaticHelpers
+[刷兵波次] Respawning: WaveSpawner(总调度) Waves.*:
+  NtfSpawnWave / ChaosSpawnWave(主波) NtfMiniWave / ChaosMiniWave(小波, IMiniWave)
+  WaveTimer WaveUtils TimeBasedWave SpawnableWaveBase + Announcements(播报)
+  NamingRules(队名) Objectives(波次目标19文件) Graphics
+[广播] Cassie(17文件): CassieAnnouncement CassieAnnouncementDispatcher(队列调度)
+  CassieLineDatabase(词库) CassieTtsAnnouncer(新版TTS) CassieGlitchifier(故障音)
+  CassieScpTerminationAnnouncement(击杀播报) NumberInterpreter(数字转语音)
+  Interpreters(8文件词法) + LabApi 的 Cassie.Message 就是包装这些
+[语音] VoiceChat: VoiceChatMutes(VcMuteFlags位标志) Playbacks(无线电/对讲机/监听)
+  Codec(Opus) Networking Filters MicCapture; AudioPooling(音频池)
+[提示] Hints(68文件!): 游戏原生 Hint 系统:
+  Hint/HintDisplay/DisplayableObject(网络显示对象) HintMessage
+  HintParameter 系(参数动画: Int/Float/Byte/Double/Ammo/Id/ItemCategory + Functions)
+  HintEffect 系(透明度/动画曲线: AlphaEffect/CurveHintEffect/HintEffectPresets)
+  FormattableHint(格式化模板) —— LabApi Player.SendHint(text, HintParameter[], effects)
+  就是这层的封装; HintServiceMeow 类插件直接打补丁接管这层实现滚动/排版
+[状态效果] CustomPlayerEffects(110文件): 每种效果一个类(中毒/失明/黑暗/SCPs专属...)
+  Danger 子命名空间(威胁感知13文件)
+[设施交互] Interactables.Interobjects(门/电梯/按钮: DoorUtils 28文件) 
+  Interactables.Verification(权限验证) DoorButtons
+[异常/特效] Hazards(危险区5文件) AdminToys(管理员玩具13文件) CameraShaking(屏震9)
+  Decals DeathAnimations(死亡动画8) Footprinting(脚印) Scp914(+Processors)
+  LightContainmentZoneDecontamination(LCZ净化4文件)
+[基础设施] GameCore(Console/.RoundStart/RoundSummary) ServerConsole ServerRoles
+  PermissionsHandler CustomNetworkManager Mirror(网络) LiteNetLib(传输45文件)
+  CentralAuth(认证) Authenticator Cryptography Security(反作弊5) Metrics
+  ServerOutput(服务器输出16) Waits(14) Utils.Networking(12, 各种网络消息封装)
+  RelativePositioning(相对坐标同步14) AFK(挂机检测) Rounds.Options
+[客户端] UserSettings.*(设置) InventorySystem.GUI Hints客户端 RemoteAdmin.*客户端部分
+
+================================================================================
+二、发命令者/输出（GameCore 基础设施）
+================================================================================
+  ServerConsole.AddLog(text, color)      服务器控制台+日志文件
+  ServerConsole.Print / ReloadStatics
+  GameCore.Console singleton: ConsoleCommandHandler / ServerConsoleCommandHandler?
+  ServerLogs.AddLog(module, text, logType)   分模块日志(服务器日志文件)
+  ConfigFile / ConfigSharing             config_gameplay 等配置读写
+  ServerStatic: IsDedicated / ServerPort / PermissionsHandler / NextRoundAction
+
+================================================================================
+三、NorthwoodLib 工具库（官方, 插件常用）
+================================================================================
+  NorthwoodLib.Pools: ListPool<T>.Shared / HashSetPool<T>.Shared /
+    StringBuilderPool.Shared —— Rent()/Return()/ToStringReturn() 对象池(游戏大量使用,
+    RA 面板文本全部用它构建, 插件写高频逻辑也该用池避免GC)
+  NorthwoodLib: ActionDispatcher(主线程调度) StringUtils OperatingSystem
+    NativeMemory PlatformSettings WineInfo Logging.LogType
+================================================================================
+四、Assembly-CSharp-firstpass（第三方库, 官方随包分发）
+================================================================================
+  MEC = More Effective Coroutines —— ★ 服务器定时器首选! 插件里 Timing.RunCoroutine(...)
+    (AutoEvent/HintServiceMeow 都用它做计时) 常用: Timing.RunCoroutine / KillCoroutines /
+    WaitForSeconds(float) / CallDelayed(float, action)
+  Discord(Discord SDK) UnityStandardAssets.Effects/Utility
+================================================================================
+五、插件开发速查：从游戏本体拿东西的典型路径
+================================================================================
+[拿玩家底层对象] player.ReferenceHub → hub.playerStats.GetModule<HealthStat>()
+[自定义死因伤害] new CustomReasonDamageHandler("死因文本") → player.Damage(handler)
+[服务器精确计时] MEC Timing.RunCoroutine(协程方法) (firstpass 引用)
+[改角色出生装备] PlayerRoles.RoleAssign + Loadout 事件(ReceivingLoadout)
+[读游戏配置] ConfigFile.ServerConfig.GetXXX("friendly_fire") / PathManager 各路径
+[发包给客户端] Utils.Networking.* (各种 NetworkWriter 消息封装)
+[对象池] NorthwoodLib.Pools.StringBuilderPool.Shared.Rent()/Return()
+================================================================================
+六、遇到找不到的类？
+================================================================================
+  1) 先查 05_游戏本体命名空间与类总表.txt (全部 3094 文件的类声明清单)
+  2) 再查 07_游戏本体API全量成员索引.txt (每个类 public 成员)
+  3) 都没有 → 可能在 Unity 引擎 DLL(UnityEngine.*) 或独立库(Facepunch.Steamworks/
+     BouncyCastle/Mirror/LiteNetLib) —— 这些是引擎/网络库, 不是游戏 API
+4) 需要源码级细节 → 打开源码 <命名空间>\<类名>.cs
+================================================================================

@@ -1,0 +1,55 @@
+LabAcademy Advanced Index (English)
+============================================================
+17 topics. Full long-form documents (Chinese) live in docs/zh/advanced/.
+In game: `learn adv` lists them, `learn adv 1` .. `learn adv 17` shows one summary.
+
+01 · RA panel & CommandSystem        06_RA_CommandSystem.txt
+    RA UI logic, three command pools and custom panel extension points.
+
+02 · Core game systems map           08_GameSystems.txt
+    31 role namespaces plus a functional map of key systems.
+
+03 · Full example plugin             09_ExamplePlugin.txt
+    A compilable plugin covering every pattern from chapters 1-4.
+
+04 · Official source & samples       10_OfficialSource.txt
+    LabAPI-master layout, sample index and version matching.
+
+05 · Architecture & naming           11_ArchitectureNaming.txt
+    ID system, naming rules, attribute semantics, enum dictionary.
+
+06 · Custom UI guide                 12_CustomUI.txt
+    Four server-side UI routes built on ServerSpecificSettings.
+
+07 · Display system guide            13_DisplaySystem.txt
+    Map gen / broadcast / screen text / dynamic attachment.
+
+08 · Full capability list            14_CapabilityList.txt
+    About 170 native game events and a capability matrix.
+
+09 · Light, object & character       15_LightObjectCharacter.txt
+    Lights, names, objects, respawn, equipment and settings.
+
+10 · More mechanics                  16a_MoreMechanics.txt
+    Achievements, frame loop and other small but useful mechanics.
+
+11 · Core mechanics                  16b_CoreMechanics.txt
+    Damage/heal, containment, penetration checks, SCP-096 lock.
+
+12 · UI in FullModSquad              17a_UI_FullModSquad.txt
+    TextToy 3D panel approach and trade-offs across four generations.
+
+13 · Items & keycards                17b_ItemsKeycards.txt
+    Door permission flags, loadouts, attachments, armor math.
+
+14 · Item spawn rules                20_ItemSpawnRules.txt
+    ItemSpawnpointBase spawning and comparison with community plugins.
+
+15 · UI authority reference          21_UI_Authority.txt
+    Source-line verified UI reference; wins any conflict.
+
+16 · Integrity report                22_IntegrityReport.txt
+    Batch 1: source-verified review of UI docs 12/13/17.
+
+17 · Harmony patching                23_Harmony.txt
+    0Harmony 2.2.2 patching, priority and unpatching.

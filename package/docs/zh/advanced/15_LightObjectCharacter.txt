@@ -1,0 +1,231 @@
+﻿================================================================================
+SCP:SL 光源·名称·物体·人物系统详解 —— 六大系统源码级拆解
+================================================================================
+整理日期: 2026-09-02 (15号文档 · 与 00-14 配套)
+编写方式: 由一人从源码中逐个提取 API 信息, 排编整理成册 (官方源码 v1.1.7 + 游戏程序集)
+本文件目的: 光源 / 系统名称 / 系统物体 / 人物刷新 / 人物装备 / 人物设置 六大系统,
+每个变量名讲清楚, 全部 API 调用可直接抄用。
+
+================================================================================
+一、光源系统（灯光 = 氛围的半条命）
+================================================================================
+[三层结构]
+  房间灯   RoomLightController(每房间一盏总控) ← Map.RoomLights
+  灯光玩具 LightSourceToy(可生成可挂载的点光源) ← AdminToy 家族
+  玩家视角 LabApi LightsController / Map.TurnOffLights 封装
+
+[房间总控 RoomLightController] (源码 RoomLightController.cs)
+  LightsEnabled           bool 灯开/关(可写)
+  OverrideColor           Color 覆盖颜色(可写, 核弹警报红光就是改它)
+  Room                    所属房间(RoomIdentifier)
+  NetworkLightsEnabled / NetworkOverrideColor   同步属性(服务器写=全服同步)
+  ServerFlickerLights(dur) 服务端闪烁灯光 dur 秒
+  IsInDarkenedRoom(position) / IsInDarkenedRoom(room, position)
+                          静态判断: 该位置是否处于黑暗房间
+  HeightRadius = 50f      灯光垂直覆盖半径(常量)
+  OnLightsSet 事件(bool) / OnAdded / OnRemoved 原生事件
+[LabApi LightsController 封装] (Map.RoomLights 取列表)
+  [已校验 2026-09-28] 颜色属性真名是 **OverrideLightsColor**(LabApi L6585),
+  不是 OverrideColor —— 文档旧版写成 OverrideColor 会编译不过。
+  正确成员: LightsEnabled(可写) / OverrideLightsColor(Color, 可写) / Room(RoomIdentifier) / FlickerLights(float duration)
+  (上面 18-22 行那组 LightIntensity/NetworkOverrideColor 是**游戏原生 RoomLightController** 的字段名,
+   LabApi 包装器名字不同, 两处别混用)
+[Map 级批量] (见 02 文档)
+  Map.TurnOffLights(duration[, zone/zones]) / TurnOnLights([zone])
+  Map.SetColorOfLights(color[, zone]) / ResetColorOfLights([zone])
+
+[点光源玩具 LightSourceToy] (AdminToys, RA 命令名 "LightSource")
+  LightIntensity    光强(float)
+  LightRange        照射距离(float)
+  LightColor        颜色(Color)
+  ShadowType        阴影(LightShadows: None/Hard/Soft)
+  ShadowStrength    阴影强度(float)
+  LightType         灯类型(LightType: Point点光源/Spot聚光/Directional平行光)
+  LightShape        灯形状(LightShape)
+  SpotAngle/InnerSpotAngle  聚光角度(float)
+  ★ 全部字段都有 Network 前缀同步版本(服务器写 = 全服同步)
+[LabApi] LightSourceToy.Create(position[, rotation[, scale]]) →
+  toy.Intensity / toy.Range / toy.Color / toy.ShadowType / toy.SpotAngle → Spawn()
+
+[核弹警报红光] RoomLight.DefaultWarheadColor = new Color(1f, 0.2f, 0.2f) (源码常量)
+
+================================================================================
+二、系统名称（玩家的"名字"其实有五层）
+================================================================================
+[名字五层结构] (源码 NicknameSync.cs)
+  MyNick            客户端原始昵称(Steam名, 不可空)
+  DisplayName       自定义显示名(RA改/插件改), 为空回落 MyNick; HasCustomName 判断
+  CombinedName      最终显示名 = DisplayName ?? MyNick (RA面板/日志显示用它)
+  CustomPlayerInfo  名字下方灰色小字(富文本, 校验极严)
+  InfoArea          显示开关(PlayerInfoArea 位标志, 控制信息区显示哪些行)
+
+[PlayerInfoArea 位标志] (名字下方信息区显隐)
+  Nickname = 1 / Badge = 2 / CustomInfo = 4 / Role = 8 / UnitName = 0x10 /
+  PowerStatus = 0x20
+  例: 只显示昵称+徽章 → player.InfoArea = PlayerInfoArea.Nickname | PlayerInfoArea.Badge
+  例: 全部隐藏 → PlayerInfoArea.None
+
+[灰字校验] NicknameSync.ValidateCustomInfo(info, out rejectionReason)
+  五种拒绝原因(源码常量): RegexFail(格式不符) / InvalidTextColor(颜色非法) /
+  UnclosedColorTag(标签未闭合) / ColorNotAllowed(颜色不在白名单) /
+  TagNotAllowed(富文本标签不允许)
+  写入: player.CustomInfo = "..." (LabApi); 底层 Network_customPlayerInfoString
+
+[改名] nicknameSync.UpdateNickname(n) / Network_myNickSync / Network_displayName
+[HasCustomName] 是否有自定义名(只读)
+
+[徽章系统 ServerRoles] (permissions.yml 的 UserGroup 驱动)
+  UserGroup 结构(permissions.yml 一组一行):
+    Name 组名 / BadgeColor 徽章颜色 / BadgeText 徽章文字 / Permissions 权限位
+    Cover 覆盖其它组 / HiddenByDefault 默认隐藏 / Shared 是否共享组
+    KickPower 踢人权力 / RequiredKickPower 被踢所需权力
+  serverRoles.MyText / MyColor         当前徽章文字与颜色
+  serverRoles.HiddenBadge              隐藏徽章(高级管理专用)
+  serverRoles.GlobalBadge / GlobalBadgeSignature   全局徽章(NW官方签发)
+  serverRoles.FixedBadge               固定徽章
+  serverRoles.BadgePreferences         徽章可见性偏好(BadgePreferences)
+  serverRoles.NamedColors              官方徽章颜色表(NamedColor[])
+  serverRoles.RemoteAdmin              RA权限(bool)
+  serverRoles.Permissions              权限位(ulong)
+  serverRoles.GlobalSet / HasBadgeHidden / HideFromPlayerList
+  LabApi: player.UserGroup 可整体替换(改徽章/权限)
+[玩家信息区写入] NicknameSync.WriteDefaultInfo(owner, sb[, flagsOverride])
+  —— RA 详情面板的信息区就是它生成的(见 06 文档 RaPlayer 流程)
+
+================================================================================
+三、人物刷新（换角色 / 出生点 / 重生波次 全机制）
+================================================================================
+[换角色入口]
+  player.SetRole(RoleTypeId, RoleChangeReason, RoleSpawnFlags)
+  RoleSpawnFlags: None=纯换(不动装备不动位置) / AssignInventory=1(给配装) /
+                  UseSpawnpoint=2(用出生点) / All=-1(全给)
+  RoleChangeReason 12种(11号文档六): RoundStart/LateJoin/Respawn/Died/Escaped/
+    Revived/RemoteAdmin/RespawnMiniwave/ItemUsage/Resurrected...
+  ★ 单人重置套路见 14 号文档第二节
+
+[出生点系统] (PlayerRoles.FirstPersonControl.Spawnpoints 命名空间)
+  RoleSpawnpointManager.TryGetSpawnpointForRole(role, out spawnpoint)
+      —— 静态入口: 按角色拿出生点处理器
+  ISpawnpointHandler 接口: TryGetSpawnpoint(out pos, out horizontalRot)
+  StandardSpawnpointHandler    标准出生点处理器(角色 prefab 自带)
+  RoomRoleSpawnpoint           房间出生点(构造参数全解):
+      localPoint 局部坐标 / lookRotation 朝向 / lookAngleVariation 角度浮动
+      boundsWidth/Length 出生区域宽长 / spawnpointsInWidth/Length 网格密度
+      nameFilter/zoneFilter/shapeFilter 按房间名/区域/形状过滤
+      FilterSpawnpointsByDistance() 距离过滤 / GetRoomAmount() 可用房间数
+      TryGetSpawnpoint(out, out[, index]) 取点
+  RoleSpawnpointVisualizer     出生点可视化(调试)
+  LabApi 随机取点: role.TryGetRandomSpawnPoint(out pos, out rot)
+
+[开局角色分配] RoleAssigner (PlayerRoles.RoleAssign 命名空间)
+  静态事件: OnBeforePlayersSpawned / OnPlayersSpawned
+  ScpsOverflowing(bool, 可写)        SCP溢出开关
+  ScpOverflowMaxHsMultiplier(1.1f)   溢出SCP休姆盾倍率(常量)
+  CheckPlayer(hub)                  检查玩家分配资格
+  改开局分配逻辑: LabApi ReceivingLoadout 事件 / 或 Harmony 挂 RoleAssigner
+
+[重生波次] (Respawning.Waves 命名空间)
+  WaveManager (静态总管):
+    Waves                       全部波次定义(List<SpawnableWaveBase>)
+    State                       WaveQueueState 当前队列状态
+    OnWaveTrigger(wave)         波次触发原生事件
+    OnWaveSpawned(wave, players) 波次生成完毕原生事件
+    OnWaveUpdateMsgReceived     客户端波次消息
+    TryGet<T>(out wave) / TryGet(faction, out wave)   按类型/阵营取波
+    AdvanceTimer(faction, time) 推进波次计时(加速下一波)
+    InitiateRespawn(wave)       立即发起重生
+    Spawn(wave)                 直接生成一整波
+  WaveSpawner (静态生成器):
+    TimePerPoint = 15f          每优先点耗时(常量)
+    GetAvailablePlayers(team[, capCount][, randomize])   可用玩家池
+    SpawnWave(wave)             执行波次生成(List<ReferenceHub>)
+    CalculatePriority(hub, team)  玩家重生优先级
+    CanBeSpawned(player)        可否被刷新(观战状态等)
+    GetSpawnableTeam(faction)   阵营→可刷队伍
+  SpawnableWaveBase (波基类):
+    MaxWaveSize(抽象) / TargetFaction(抽象) / Configuration(IWaveConfig)
+    PopulateQueue(queue, count) 填充角色队列 / RandomizeRoleAssignment
+    OnWaveSpawned() / Destroy()
+  LabApi 封装: RespawnWave(02文档) —— PrimaryMtfWave / PrimaryChaosWave /
+  MiniMtfWave / MiniChaosWave + InstantRespawn / PlayAnnouncement / TimeLeft
+  LabApi 事件: WaveRespawning(ev.Roles字典可改!) / WaveRespawned /
+               WaveTeamSelecting(换阵营) / WaveTeamSelected
+  波次数值: RespawnTokens(要点数) / Influence(影响力) / AdditionalSecondsPerSpawn
+
+================================================================================
+四、人物装备（角色默认配装 = InventoryRoleInfo）
+================================================================================
+[数据结构] InventoryRoleInfo (readonly struct, LabApi RoleExtensions 定义):
+  Items  ItemType[]                    该角色默认物品清单
+  Ammo   Dictionary<ItemType, ushort>  默认弹药表
+[获取]
+  RoleTypeId.NtfCaptain.GetInventory().Items    ← LabApi 扩展方法
+  RoleTypeId.Scp173.GetInventory().Ammo         ← SCP的弹药为空
+[配装注入点] LabApi 事件 PlayerEvents.ReceivingLoadout (开局/换角色时触发, 可取消可改):
+  ev.Items(List<ItemType>)  ev.Ammo(Dictionary)  ev.InventoryReset(bool)
+  ev.AddItem(type)  ev.AddAmmo(type, amount)  ev.SetAmmo  ev.ClearAmmo  ev.ClearItems
+  → 最干净的"改装备"入口: 不碰背包操作, 配装下发前改清单即可
+[运行时装备操作] InventoryExtensions (服务端权威, 02/08 文档):
+  ServerAddItem(inv, type, reason, serial, pickup)   发物品(ItemAddReason 记录来源)
+  ServerRemoveItem / ServerDropItem / ServerDropEverything
+  ServerCreatePickup(item, psi, position, rotation)
+  ServerSetAmmo / ServerAddAmmo / GetCurAmmo
+  GrantCandy(hub, candyId, reason)                    发糖(Scp330)
+  原生事件: OnItemAdded / OnItemRemoved / OnInventoryDropped
+[弹药口径速记] Ammo12gauge霰弹 / Ammo556x45步枪 / Ammo44cal左轮 /
+  Ammo762x39机枪 / Ammo9x19手枪
+[当前手持] hub.inventory.CurItem(ItemIdentifier: TypeId+Serial) /
+  player.CurrentItem(LabApi Item)
+
+================================================================================
+五、人物设置（玩家能配什么 / 服务器能给玩家配什么）
+================================================================================
+[信息区显隐] player.InfoArea (PlayerInfoArea 位标志, 本文档二)
+[灰字] player.CustomInfo(校验见二)
+[GameplayData] hub.queryProcessor.GameplayData(bool) —— RA 可否看其详细数据
+[DoNotTrack] player.DoNotTrack —— 客户端隐私设置(服务器只读, 尊重用户)
+[语音设置] VcMuteFlags(11号) / hub.voiceModule / VoiceChatPrivacySettings
+[SSS 交互设置] 12号文档全套(按键绑定/滑条/下拉/文本框/跨服共享偏好)
+[客户端本地设置] UserSettings 命名空间(视频/音频/键位/服务器专用15文件) —— 客户端侧
+[AFK] AFKManager.OnAFKKick 原生事件 + PlayerPermissions.AFKImmunity 权限
+
+================================================================================
+六、系统物体（可生成/可操控的游戏物体全家福）
+================================================================================
+[AdminToy 家族] (13号详讲 TextToy/SpeakerToy, 此处全表)
+  TextToy文字 / PrimitiveObjectToy几何(Type:Sphere/Cube/Quad, Color) /
+  SpeakerToy音响 / LightSourceToy光源(本文档一) / WaypointToy区域 /
+  ShootingTargetToy靶 / CameraToy监控 /
+  InteractableToy(可交互, 4事件: OnInteracted/OnSearching/OnSearched/OnSearchAborted)
+  CapybaraToy卡皮巴拉 / SpawnableCullingParent可见性区域
+  通用成员: Position/Rotation/Scale/Parent(挂载任意Transform)/MovementSmoothing/
+    IsStatic/SyncInterval/Spawn()/Destroy()
+  原生事件: AdminToyBase.OnAdded / OnRemoved
+[结构物] SpawnableStructure 家族
+  Workstation工作站: Status(WorkstationStatus)/KnownUser/Interact(player)/IsInRange
+  Scp079Generator发电机: (02文档 Generator 封装)
+  Locker 储物柜家族: Chambers格子/Fill/Chamber.AddItem(type)/GetAllItems(08文档)
+[房间/门/电梯/电塔] Room(11号)/Door(02)/Elevator(02)/Tesla(02) 全在既有文档
+[投掷物家族] Projectile → TimedGrenadeProjectile → ExplosiveGrenade/Flashbang/
+  Scp018/Scp2176; SingleTrajectoryProjectile; Scp2536
+[尸体] RagdollManager.OnRagdollSpawned/ServerOnRagdollCreated(14号事件表)
+
+================================================================================
+七、配方速查
+================================================================================
+[整层停电再恢复]     Map.TurnOffLights(10f, FacilityZone.LightContainment)
+[核弹警报红光]       foreach (var r in Map.RoomLights) r.OverrideLightsColor = RoomLight.DefaultWarheadColor;
+                     // [已校验 2026-09-28] 原写 r.OverrideColor → 编译不过, 真名 OverrideLightsColor
+[闪烁警报灯]         light.FlickerLights(5f)
+[点光源舞台灯]       LightSourceToy.Create(pos) → Color/Intensity/Range → Spawn()
+[开局给VIP发枪]      ReceivingLoadout 事件 → ev.AddItem(ItemType.GunLogicer)
+[查某角色默认装备]   RoleTypeId.NtfSergeant.GetInventory().Items
+[强制立即出波]       WaveManager.InitiateRespawn(WaveManager.Waves.First()) 或
+                     LabApi: RespawnWaves.PrimaryMtfWave.InitiateRespawn()
+[加速下一波]         WaveManager.AdvanceTimer(Faction.FoundationStaff, 60f)
+[改这波重生成员]     WaveRespawning 事件 ev.Roles[player] = RoleTypeId.X
+[单人重置]           ClearInventory + SetRole(None) + 归位(14号)
+[自定义头顶名牌]     TextToy + Parent=player.Camera(13号)
+[信息区只留昵称]     player.InfoArea = PlayerInfoArea.Nickname
+[灰字徽章双改]       player.CustomInfo + player.UserGroup = 组
+================================================================================

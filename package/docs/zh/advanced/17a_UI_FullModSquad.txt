@@ -1,0 +1,110 @@
+﻿================================================================================
+17号文档 · FullModSquad 独立 UI 系统全攻略（实战沉淀版）
+================================================================================
+整理日期: 2026-09-18（与 00-16 配套）
+来源: FullModSquad 插件实机开发 + 反编译 Assembly-CSharp 逐行验证
+结论先行: 经过 Hint / 广播 / HintServiceMeow / TextToy 四代迭代，最终定型为
+          【TextToy 3D 独立世界面板】方案 —— 这是唯一同时满足「独立、不占
+          任何 HUD 通道、零延迟、每玩家唯一、可 50ms 刷新」的方案。其余路线
+          按优劣记录在案，供后续参考（不要重走弯路）。
+
+================================================================================
+一、四代 UI 路线对比（过滤后只留结论）
+================================================================================
+  路线               显示位置      独立性  稳定性  结论
+  ----------------------------------------------------------------------------
+  1 原生 SendHint    屏幕下方      差      高      [已校验 2026-09-28] "位置不可控"=对;
+                                                  "已被广播挤占"**无源码依据**: Hint 的抑制只来自
+                                                  HintDisplay.SuppressedReceivers, 其唯一写入点是"恢复上局物品"时
+                                                  静默提示(G_210076/G_210095), 与广播无关; 两者只是**视觉重叠**
+                                                  (本就是两条独立通道: G_11753 Broadcast vs G_149013 HintDisplay)
+  2 Broadcast 广播   屏幕中央      中      极高    [已校验 2026-09-28 更正] 默认**堆叠**, 不是"会清其它广播":
+                                                  Server/Player.SendBroadcast 的 shouldClearPrevious
+                                                  **默认 false**(L_16038/L_15012), 只有显式传 true 才 ClearBroadcasts()
+  3 HintServiceMeow  自定义槽位    中      极差    本服实测多轮不显示/堆叠, 弃用
+  4 TextToy 3D 面板  玩家视野内    完全独立 高      最终方案(本工程已稳定运行)
+  5 SSS 设置页       设置界面      完全独立 高      (交互性 UI 另用, 见 12 号文档)
+
+  最终方案: TextToy(AdminToy 家族, 与 LightSourceToy 同族网络物体)
+    - 不走 Hint / 广播通道 → 不顶游戏原生提示(如三叉"鼠标中键切换模式")
+    - 挂到玩家根物体 → 官方 RpcChangeParent 换父, 客户端跟随【零网络延迟】
+    - 每玩家全局只保留一个实例, 文本变化才更新, 位置 50ms 刷新一次
+
+================================================================================
+二、TextToy 3D 面板核心写法（可直接复用）
+================================================================================
+// 1) 每玩家唯一实例缓存
+static Dictionary<uint, TextToy> UiToys = new Dictionary<uint, TextToy>();
+
+// 2) 创建 + 挂玩家根物体（根必有 NetworkIdentity, 死亡/换角色不销毁）
+TextToy toy = TextToy.Create(Vector3.zero, Quaternion.identity,
+                             new Vector3(0.02f,0.02f,0.02f), null, false);
+toy.TextFormat = "{0}";                      // 占位符格式串
+toy.DisplaySize = new Vector2(300f,120f);    // 文本框尺寸
+toy.Arguments.Add(text);                     // SyncList 实参, 运行时改就自动同步
+toy.Spawn();
+toy.Base.transform.SetParent(player.ReferenceHub.transform, false);
+toy.Parent = player.ReferenceHub.transform;  // LabApi 换父包装(触发 RpcChangeParent)
+toy.Base.MovementSmoothing = 0;              // 无插值, 50ms 一跳
+
+// 3) 跟随组件: 面板永远停在玩家视野指定角位置(相机空间偏移)
+//    位置 = 根本地坐标。每 50ms 重算, 文本变化才动 Arguments
+Vector3 world = Cam.position + Cam.rotation * new Vector3(右, 上, 距离);
+Vector3 localPos = Quaternion.Inverse(Root.rotation) * (world - Root.position);
+toy.Base.transform.localPosition = localPos;
+toy.Base.transform.localRotation = Quaternion.Inverse(Root.rotation) * Cam.rotation;
+
+// 4) 移除: 死亡/切枪/回合重置时销毁唯一实例
+toy.Destroy();
+
+[关键参数表] (TitleTagSystem.cs 顶部常量, 改完即生效)
+  UiToyBaseDistance  1.0  距相机距离(米)。大=离远; 0.6~1.5 常用
+  UiToyRight / Up    0.7 / 0.42  相机空间偏移。小=更靠屏幕中心
+  UiToyRefresh       0.05 位置刷新间隔(用户指定 50ms)
+  UiToyBaseScale     0.02 基础缩放(大=字大)
+  UiToyDisplaySize   300x120 文本框尺寸
+  配置文件(configs\7777\SpecialWeapons\config.yml):
+    ui_mode    "3d"/"screen"  3D 面板 / 屏幕直显(原生广播,游戏按玩家屏幕渲染)
+    ui_scale   0.25~4         静态缩放倍率
+    ui_dynamic true/false     动态调整(按内容行数自动缩放)
+
+================================================================================
+三、踩坑记录（全部实测, 不要重犯）
+================================================================================
+1) 【崩溃】把 LightSourceToy/TextToy 挂到物品 pickup 下当子物体:
+   捡起瞬间父物体销毁 → 客户端 UpdateParent 对已销毁父级 SetParent → 崩溃。
+   解法: 挂玩家根物体(局内不销毁), 或独立物体+服务端抄坐标(光源方案)。
+2) 【崩溃】UI 文本用特殊字符(如 █░)触发客户端字体解析崩溃 → 只用 ASCII(如 [###---])。
+3) 【不显示】HintServiceMeow: 默认 SyncSpeed=UnSync 不显示; 缓存实例+RemoveHint
+   后再 Show 失效; 每次 new 实例虽能显示但会堆叠。本服实测通道整体不可靠, 弃用。
+4) 【称号被拒】[已校验 2026-09-28 修正] 规则来自 NicknameSync.ValidateCustomInfo(G_13910-13992):
+   a) 正则 PlayerCustomInfoRegex(G_27581) = ^((?!\[\])[\p{L}\p{P}\p{Sc}\p{N} ^=+|~`<>\n]){0,400}$
+      —— \p{P}(标点)本身**已包含 [ 与 ]**, 负向前瞻只排除"[] 紧邻"这一种组合,
+      所以**单个 [ 或 ] 是允许的**, 写 [LV.x] 不会因这条正则被拒(原文档"不能含 [ 和 ]"是误读);
+      真正会被拒的是富文本标签: 只允许 </…、<b>、<i>、<size=、<color=#RRGGBB>、<#RRGGBB>
+   b) 要校验就主动调 LabApi 封装 Player.ValidateCustomInfo(string, out string reason)(L_14698);
+      注意服务端 custominfo 命令**并不校验**、直接赋值(G_167063-167113), 且全文没有 CustomInfo 的
+      REJECTED 日志(REJECTED 只出现在连接安全挑战日志里), 故"服务端硬校验+刷 REJECTED"的链路无法证实
+   b) 颜色必须在 Misc.AcceptedColours 24 色白名单(大写HEX)内:
+      FF96DE C50000 944710 A0A0A0 32CD32 DC143C 00B7EB 00FFFF
+      FF1493 FF6448 FAFF86 FF0090 4DFFB8 FF9966 BFFF00 228B22
+      50C878 960018 727472 98FB98 4B5320 EE7600 FFFFFF 000000
+   c) 格式必须 <color=#XXXXXX>文本</color>, 色值大写。
+   解法: 写入前把颜色按 RGB 距离就近映射到白名单(TitleTagSystem.cs
+   SafeCustomInfoColor)。常用映射: 金 FFD700→EE7600, 红 FF6B6B→DC143C,
+   蓝 55AAFF→00B7EB。
+5) 【服务器拿不到玩家分辨率/视场】游戏不向服务器传输该数值,
+   "按屏幕尺寸动态缩放"无法字面实现 → 等价替代:
+   恒定相机空间角尺寸(任何分辨率占比天然一致) + 按内容行数自动缩放。
+6) 【网络物体尽量一次 Spawn】Create 时 networkSpawn:false, 配置好再 Spawn()。
+7) 中文源码必须 UTF-8 带 BOM, 否则日志/注释乱码。
+8) 插件的 yml 配置优先于代码默认值: 改默认值必须同步改
+   configs\7777\{插件名}\config.yml, 否则不生效。
+
+================================================================================
+四、与现有 LabAPI 文档的衔接
+================================================================================
+- 需要玩家交互的 UI(按钮/滑条/按键) → 12 号文档 SSS 官方设置页系统
+- 世界告示牌/头顶称号(3D) → 13 号文档 TextToy 家族(本方案同源)
+- RA 面板四扩展点 → 12 号文档 路线2/3/4
+================================================================================

@@ -1,0 +1,663 @@
+﻿================================================================================
+SCP:SL LabAPI —— Harmony 补丁全攻略（0Harmony 2.2.2）
+================================================================================
+整理日期: 2026-11-07
+适用环境: LabApi v1.1.7.0 / 0Harmony 2.2.2 / .NET Framework 4.8 / C# 12
+配套文档: 00 第十一节、01 写法三、03 命令系统、07 游戏本体 API 索引
+================================================================================
+
+一、什么时候该用 Harmony，什么时候不该用
+================================================================================
+优先级: LabAPI 事件/包装类 > Harmony 补丁。
+
+适合用 Harmony 的场景:
+  1) LabAPI 没有对应事件, 也没有包装类入口
+  2) 需要改游戏方法的返回值/内部字段
+  3) 需要拦截 private/internal 方法
+  4) 需要在原方法执行前后插入逻辑, 且事件参数不够
+  5) 需要临时修游戏 bug (例如某方法抛异常)
+
+不建议用 Harmony 的场景:
+  1) LabAPI 已有事件 (PlayerEvents/ServerEvents 等) → 直接用事件
+  2) LabAPI 包装类已有公开方法/属性 → 直接调用
+  3) 只是每帧读状态 → 用协程/Update 即可, 不必补丁
+  4) 高频热路径 (Update/FixedUpdate/每帧网络序列化) → 补丁开销会被放大
+  5) 能用配置/命令/事件解决 → 不要碰游戏 IL
+
+重要原则:
+  · Harmony 补丁是"最后手段", 不是首选
+  · 能少补一个方法就少补一个
+  · 每个补丁必须有明确的 Enable/Disable 生命周期
+  · 补丁必须能在插件 reload 后干净卸载
+
+
+二、环境与工程引用
+================================================================================
+服务器自带:
+  <服务器目录>\SCPSL_Data\Managed\0Harmony.dll     v2.2.2
+  <服务器目录>\SCPSL_Data\Managed\Assembly-CSharp.dll
+  <服务器目录>\SCPSL_Data\Managed\CommandSystem.Core.dll
+  <服务器目录>\SCPSL_Data\Managed\NorthwoodLib.dll
+
+插件工程引用 (不要复制 0Harmony.dll 到插件目录):
+  <Reference Include="0Harmony">
+    <HintPath>$(SL_REFERENCES)\0Harmony.dll</HintPath>
+    <Private>false</Private>
+  </Reference>
+
+代码:
+  using HarmonyLib;
+
+注意:
+  · LabAPI 已经加载了 0Harmony, 插件不要再带一份不同版本的 Harmony
+  · 不要把 HarmonyX 专属特性 (如 HarmonyWrapSafe) 当成 0Harmony 2.2.2 可用
+  · 插件目标框架建议 net48, 与服务器一致
+  · 如果同时安装 Exiled, 先确认两边引用的是同一个 0Harmony, 避免版本冲突
+
+
+三、最小可用补丁模板
+================================================================================
+3.1 补丁类 + 插件生命周期
+--------------------------------------------------------------
+  using HarmonyLib;
+  using LabApi.Features;
+  using LabApi.Features.Console;
+  using LabApi.Loader.Features.Plugins;
+  using System;
+  using System.Reflection;
+
+  public sealed class HarmonyDemoPlugin : Plugin
+  {
+      public override string Name => "HarmonyDemo";
+      public override string Description => "Harmony patch demo";
+      public override string Author => "You";
+      public override Version RequiredApiVersion => LabApiProperties.CurrentVersion;
+
+      private Harmony? _harmony;
+
+      public override void Enable()
+      {
+          _harmony = new Harmony("com.example.harmonydemo");
+          _harmony.PatchAll(Assembly.GetExecutingAssembly());
+
+          foreach (MethodBase method in _harmony.GetPatchedMethods())
+              Logger.Info($"[Harmony] patched {method.DeclaringType?.FullName}.{method.Name}");
+      }
+
+      public override void Disable()
+      {
+          if (_harmony == null)
+              return;
+
+          _harmony.UnpatchAll(_harmony.Id);
+          _harmony = null;
+      }
+  }
+
+关键点:
+  · Harmony ID 必须全局唯一, 建议 "com.作者.插件名"
+  · Disable 必须 UnpatchAll(自己的 ID)
+  · 绝对不要写 harmony.UnpatchAll() 不带参数 —— 那会卸载所有插件的补丁
+  · PatchAll 会扫描当前程序集里所有带 [HarmonyPatch] 的类
+  · 插件 reload 前先 Disable, 否则补丁会叠加
+
+
+3.2 一个 Prefix + Postfix 例子
+--------------------------------------------------------------
+  using HarmonyLib;
+  using LabApi.Features.Console;
+  using PlayerStatsSystem;
+  using System;
+
+  [HarmonyPatch(typeof(PlayerStats), nameof(PlayerStats.DealDamage))]
+  internal static class DamageLoggerPatch
+  {
+      [HarmonyPrefix]
+      private static bool Prefix(PlayerStats __instance, DamageHandlerBase handler, ref bool __result)
+      {
+          // 返回 false = 跳过原方法; 此时必须自己设置 __result
+          if (ShouldBlock(__instance, handler))
+          {
+              __result = false;
+              return false;
+          }
+
+          return true;
+      }
+
+      [HarmonyPostfix]
+      private static void Postfix(PlayerStats __instance, DamageHandlerBase handler,
+                                  bool __runOriginal, ref bool __result)
+      {
+          // 原方法被 Prefix 跳过时, Postfix 仍会执行, 用 __runOriginal 判断
+          if (!__runOriginal)
+              return;
+
+          Logger.Info($"[Harmony] DealDamage result={__result}, damage={handler.Damage}");
+      }
+
+      private static bool ShouldBlock(PlayerStats stats, DamageHandlerBase handler)
+          => false; // 换成你的条件
+  }
+
+
+四、参数注入速查表（Harmony 2.2.2）
+================================================================================
+在 Prefix/Postfix/Finalizer/Transpiler 方法参数里, 可以使用以下特殊参数:
+
+  参数名            类型                说明
+  ------------------------------------------------------------------------------
+  __instance       目标类型            原方法的实例; 静态方法没有
+  __result         返回值类型 (ref)     原方法返回值; 可读写
+  __0, __1, ...    参数类型            原方法第 1/2/... 个参数
+  __args           object[]            所有参数的数组
+  __state          自定义类型           Prefix 保存、Postfix/Finalizer 读取的状态
+  ___字段名        字段类型            直接读写目标对象的私有字段
+  __originalMethod MethodBase          当前被补丁的原方法
+  __runOriginal    bool                Prefix 是否允许原方法执行 / 原方法是否实际执行
+  __exception      Exception           Finalizer 专用, 捕获的异常
+
+使用规则:
+  · __state 由 Prefix 通过返回值或 out 参数写入, Postfix/Finalizer 按类型匹配读取
+  · Prefix 返回 bool: false 跳过原方法, true 继续
+  · Prefix 返回 void: 等价于 true
+  · 跳过原方法时, 必须自己给 __result 赋值, 否则是 default
+  · Postfix 在 Prefix 返回 false 时仍会执行, 用 __runOriginal 判断
+  · Finalizer 返回 null 表示吞掉异常; 返回 __exception 表示继续抛出
+  · __instance 为空时要判空, 特别是对象销毁/断线时
+  · 私有字段名写错不会编译报错, 但运行时会注入失败或拿到 null
+
+
+五、五种补丁类型
+================================================================================
+5.1 Prefix —— 原方法执行前
+--------------------------------------------------------------
+  [HarmonyPrefix]
+  static bool Prefix(Target __instance, ref bool __result)
+  {
+      if (条件)
+      {
+          __result = false;
+          return false;   // 跳过原方法
+      }
+      return true;        // 继续执行原方法
+  }
+
+用途:
+  · 拦截/取消操作
+  · 改参数 (直接改 __0/__1 或 ref 参数)
+  · 初始化 __state
+  · 提前返回结果
+
+5.2 Postfix —— 原方法执行后
+--------------------------------------------------------------
+  [HarmonyPostfix]
+  static void Postfix(Target __instance, ref bool __result, bool __runOriginal)
+  {
+      if (!__runOriginal) return;
+      // 原方法执行完后处理
+  }
+
+用途:
+  · 记录日志
+  · 修正返回值
+  · 触发额外效果
+  · 读取 Prefix 保存的 __state
+
+5.3 Transpiler —— 修改 IL 指令
+--------------------------------------------------------------
+  [HarmonyTranspiler]
+  static IEnumerable<CodeInstruction> Transpiler(IEnumerable<CodeInstruction> instructions)
+  {
+      CodeMatcher matcher = new CodeMatcher(instructions);
+      matcher.MatchStartForward(new CodeMatch(OpCodes.Ldc_R4, 100f))
+             .ThrowIfInvalid("未找到常量 100f")
+             .SetInstruction(new CodeInstruction(OpCodes.Ldc_R4, 150f));
+
+      return matcher.InstructionEnumeration();
+  }
+
+用途:
+  · 替换常量/字段/方法调用
+  · 删除/插入指令
+  · 改分支条件
+  · 注入自定义方法调用
+
+警告:
+  · Transpiler 最容易写崩, 也最容易随游戏更新失效
+  · 必须用模式匹配, 不要用固定下标
+  · 必须 ThrowIfInvalid 或自己校验, 不要静默返回原指令
+  · 改完先在测试服验证, 不要在正式服直接上
+
+5.4 Finalizer —— 异常兜底
+--------------------------------------------------------------
+  [HarmonyFinalizer]
+  static Exception? Finalizer(Exception __exception)
+  {
+      if (__exception != null)
+          Logger.Error($"[Harmony] 原方法异常: {__exception}");
+
+      return null;   // 吞掉异常; 返回 __exception 则继续抛出
+  }
+
+用途:
+  · 防止游戏方法异常导致服务器刷屏/崩溃
+  · 记录异常上下文
+  · 与原方法异常处理配合
+
+5.5 ReversePatch —— 调用原方法/私有方法
+--------------------------------------------------------------
+  [HarmonyReversePatch]
+  [HarmonyPatch(typeof(PlayerStats), nameof(PlayerStats.DealDamage))]
+  static bool CallOriginalDealDamage(PlayerStats instance, DamageHandlerBase handler)
+      => throw new NotImplementedException();
+
+调用:
+  bool result = CallOriginalDealDamage(stats, handler);
+
+用途:
+  · 在 Prefix 里调用原方法 (需要跳过原方法时)
+  · 调用 private/internal 方法
+  · 绕过其他补丁, 调用原始实现
+
+注意:
+  · 方法签名必须与原方法一致; 实例方法用静态 stub, 第一个参数是实例
+  · stub 方法体不会被真正执行, 写 throw new NotImplementedException() 即可
+
+
+六、补丁声明方式
+================================================================================
+6.1 类级特性（最常用）
+--------------------------------------------------------------
+  [HarmonyPatch(typeof(PlayerStats), nameof(PlayerStats.DealDamage))]
+  internal static class DamagePatch
+  {
+      [HarmonyPrefix]  static bool Prefix(...) { ... }
+      [HarmonyPostfix] static void Postfix(...) { ... }
+  }
+
+6.2 方法级特性
+--------------------------------------------------------------
+  [HarmonyPatch(typeof(PlayerStats), nameof(PlayerStats.DealDamage))]
+  [HarmonyPrefix]
+  static bool Prefix(...) { ... }
+
+6.3 手动 Patch（动态目标/需要精细控制时）
+--------------------------------------------------------------
+  MethodInfo target = AccessTools.Method(
+      typeof(PlayerStats), nameof(PlayerStats.DealDamage));
+
+  if (target == null)
+  {
+      Logger.Error("[Harmony] 找不到 PlayerStats.DealDamage");
+      return;
+  }
+
+  _harmony.Patch(
+      original: target,
+      prefix:   new HarmonyMethod(typeof(DamagePatch), nameof(DamagePatch.Prefix)),
+      postfix:  new HarmonyMethod(typeof(DamagePatch), nameof(DamagePatch.Postfix)),
+      finalizer:new HarmonyMethod(typeof(DamagePatch), nameof(DamagePatch.Finalizer)));
+
+6.4 重载方法
+--------------------------------------------------------------
+  [HarmonyPatch(typeof(Inventory), nameof(Inventory.ServerAddItem),
+      new[] { typeof(ItemType), typeof(ItemAddReason) })]
+  static class AddItemPatch { ... }
+
+6.5 构造函数 / 属性 / 静态构造函数
+--------------------------------------------------------------
+  // 构造函数
+  [HarmonyPatch(typeof(SomeComponent), MethodType.Constructor, new[] { typeof(int) })]
+  static class CtorPatch { ... }
+
+  // 属性 getter
+  [HarmonyPatch(typeof(FirstPersonMovementModule),
+      nameof(FirstPersonMovementModule.Position), MethodType.Getter)]
+  static class PositionGetterPatch { ... }
+
+  // 属性 setter
+  [HarmonyPatch(typeof(FirstPersonMovementModule),
+      nameof(FirstPersonMovementModule.Position), MethodType.Setter)]
+  static class PositionSetterPatch { ... }
+
+6.6 泛型方法
+--------------------------------------------------------------
+  MethodInfo target = AccessTools.Method(typeof(SomeClass), nameof(SomeClass.SomeMethod))
+      .MakeGenericMethod(typeof(SomeType));
+
+  _harmony.Patch(target, prefix: new HarmonyMethod(...));
+
+6.7 动态选择目标
+--------------------------------------------------------------
+  [HarmonyTargetMethod]
+  static MethodBase TargetMethod()
+      => AccessTools.Method(AccessTools.TypeByName("SomeNamespace.SomeType"), "SomeMethod");
+
+  [HarmonyTargetMethods]
+  static IEnumerable<MethodBase> TargetMethods()
+  {
+      yield return AccessTools.Method(typeof(A), nameof(A.M));
+      yield return AccessTools.Method(typeof(B), nameof(B.M));
+  }
+
+6.8 PatchCategory —— 按功能分组开关
+--------------------------------------------------------------
+  [HarmonyPatchCategory("Gunship")]
+  [HarmonyPatch(typeof(PlayerStats), nameof(PlayerStats.DealDamage))]
+  static class GunshipDamagePatch { ... }
+
+  // 只启用这个分类
+  _harmony.PatchCategory("Gunship");
+
+
+七、SCP:SL 常用目标与查找方法
+================================================================================
+7.1 如何找目标方法
+--------------------------------------------------------------
+  1) 优先查 07_游戏本体API全量成员索引.txt, 里面是游戏程序集的公开成员
+  2) 用 dnSpy/ILSpy 打开 Assembly-CSharp.dll 看方法体
+  3) 用 AccessTools 反射确认:
+       Type t = AccessTools.TypeByName("PlayerStatsSystem.PlayerStats");
+       MethodInfo m = AccessTools.Method(t, "DealDamage");
+       Logger.Info(m == null ? "not found" : m.FullDescription());
+
+7.2 常见目标类型
+--------------------------------------------------------------
+  伤害管线:
+    PlayerStatsSystem.PlayerStats.DealDamage(DamageHandlerBase)
+    PlayerStatsSystem.StandardDamageHandler / CustomReasonDamageHandler
+
+  移动/相机:
+    PlayerRoles.FirstPersonControl.FirstPersonMovementModule
+    (ServerOverridePosition / ServerOverrideRotation / Position)
+
+  背包/物品:
+    InventorySystem.Inventory
+    InventorySystem.Items.Firearms.Firearm
+    InventorySystem.Items.Pickups.ItemPickupBase
+
+  门/设施:
+    Interactables.Interobjects.DoorVariant
+    Interactables.Interobjects.CheckpointDoor
+    MapGeneration.RoomIdentifier
+
+  以上类型的具体成员以 07 索引和当前游戏程序集为准;
+  游戏更新后方法名/参数可能变化, 补丁必须做 null 检查.
+
+7.3 不要在 Update 里做重活
+--------------------------------------------------------------
+  · 补丁方法本身要短
+  · 需要缓存的东西提前算好 (字段、反射结果、数组)
+  · 不要在每个补丁里 GetComponent/FindObjectsOfType
+  · 不要把 Unity API 放到非主线程调用
+
+7.4 线程安全
+--------------------------------------------------------------
+  · 大多数游戏方法在主线程调用, Harmony 也在调用线程同步执行
+  · 网络回调/后台线程里不要直接操作 UnityEngine 对象
+  · 需要主线程执行时, 用队列/协程/MonoBehaviour.Update 转回主线程
+
+
+八、AccessTools / Traverse 速查
+================================================================================
+8.1 AccessTools
+--------------------------------------------------------------
+  AccessTools.TypeByName("Namespace.TypeName")
+  AccessTools.Method(typeof(T), "MethodName")
+  AccessTools.Method(typeof(T), "MethodName", new[] { typeof(int) })
+  AccessTools.Method(typeof(T), "MethodName", new[] { typeof(int) }, new[] { typeof(string) })
+  AccessTools.DeclaredMethod(typeof(T), "PrivateMethod")
+  AccessTools.PropertyGetter(typeof(T), "PropertyName")
+  AccessTools.PropertySetter(typeof(T), "PropertyName")
+  AccessTools.Field(typeof(T), "FieldName")
+  AccessTools.DeclaredField(typeof(T), "_privateField")
+  AccessTools.Constructor(typeof(T), new[] { typeof(int) })
+  AccessTools.GetTypesFromAssembly(assembly)
+
+8.2 私有字段快速访问
+--------------------------------------------------------------
+  private static readonly AccessTools.FieldRef<PlayerStats, float> HealthField =
+      AccessTools.FieldRefAccess<PlayerStats, float>("_health");
+
+  float value = HealthField(stats);
+  HealthField(stats) = 100f;
+
+8.3 Traverse（反射读写，简单但慢）
+--------------------------------------------------------------
+  float value = Traverse.Create(instance).Field("_privateField").GetValue<float>();
+  Traverse.Create(instance).Field("_privateField").SetValue(123f);
+
+  object result = Traverse.Create(instance)
+      .Method("PrivateMethod", 1, "text")
+      .GetValue();
+
+  Traverse.Create(typeof(SomeType))
+      .Field("_staticField")
+      .SetValue(10);
+
+注意:
+  · Traverse 适合调试/低频逻辑, 不要放在每帧补丁里
+  · 字段改名后 Traverse 会拿到 null 或抛异常, 需要判空
+
+
+九、Transpiler 实战与 CodeMatcher
+================================================================================
+9.1 基本流程
+--------------------------------------------------------------
+  1) 用 dnSpy 看目标方法 IL
+  2) 找出稳定的指令模式 (常量/方法调用/字段访问)
+  3) 用 CodeMatcher 匹配
+  4) 修改/插入指令
+  5) 返回 InstructionEnumeration()
+
+9.2 替换常量
+--------------------------------------------------------------
+  [HarmonyTranspiler]
+  static IEnumerable<CodeInstruction> Transpiler(IEnumerable<CodeInstruction> instructions)
+  {
+      CodeMatcher matcher = new CodeMatcher(instructions);
+
+      matcher.MatchStartForward(new CodeMatch(OpCodes.Ldc_R4, 100f))
+             .ThrowIfInvalid("未找到 100f 常量")
+             .SetInstruction(new CodeInstruction(OpCodes.Ldc_R4, 150f));
+
+      return matcher.InstructionEnumeration();
+  }
+
+9.3 插入自定义调用
+--------------------------------------------------------------
+  static void OnAfterSomething(Target __instance)
+  {
+      Logger.Info("[Harmony] transpiler hook");
+  }
+
+  [HarmonyTranspiler]
+  static IEnumerable<CodeInstruction> Transpiler(IEnumerable<CodeInstruction> instructions)
+  {
+      CodeMatcher matcher = new CodeMatcher(instructions);
+
+      matcher.MatchEndForward(
+                 new CodeMatch(OpCodes.Call,
+                     AccessTools.Method(typeof(Target), nameof(Target.SomeMethod))))
+             .ThrowIfInvalid("未找到 SomeMethod 调用")
+             .Advance(1)
+             .Insert(new CodeInstruction(OpCodes.Ldarg_0),
+                     new CodeInstruction(OpCodes.Call,
+                         AccessTools.Method(typeof(Patches), nameof(OnAfterSomething))));
+
+      return matcher.InstructionEnumeration();
+  }
+
+9.4 用 EmitDelegate 注入 lambda
+--------------------------------------------------------------
+  // 先压入 this, 再调用 Action<Target> 委托 (实例方法示例)
+  matcher.Insert(
+      new CodeInstruction(OpCodes.Ldarg_0),
+      Transpilers.EmitDelegate<Action<Target>>(target =>
+      {
+          Logger.Info($"[Harmony] target={target}");
+      }));
+
+  说明:
+    · EmitDelegate 只是把委托变成 call 指令, 不会自动帮你压参数
+    · 插入前必须保证栈上已有与委托参数匹配的值
+    · 静态方法/有无参数的情况要相应调整 Ldarg/栈布局
+
+9.5 Transpiler 检查清单
+--------------------------------------------------------------
+  · 永远用模式匹配, 不用固定下标
+  · 每个 Match 都加 ThrowIfInvalid
+  · 插入指令时注意栈平衡 (参数顺序/返回类型)
+  · 改完在测试服跑一次, 看是否出现 IL Compile Error
+  · 游戏更新后优先检查 Transpiler 是否还能匹配
+
+
+十、冲突排查与调试
+================================================================================
+10.1 开启 Harmony 调试日志
+--------------------------------------------------------------
+  Harmony.DEBUG = true;
+  FileLog.Log("[Harmony] debug enabled");
+
+  · 会在服务器工作目录生成/追加 harmony.log.txt
+  · 调试完记得关掉, 避免长期写文件
+
+10.2 查看某个方法被谁补丁了
+--------------------------------------------------------------
+  MethodInfo method = AccessTools.Method(typeof(PlayerStats), nameof(PlayerStats.DealDamage));
+  Patches? info = Harmony.GetPatchInfo(method);
+
+  if (info == null)
+  {
+      Logger.Info("[Harmony] 没有任何补丁");
+      return;
+  }
+
+  foreach (Patch patch in info.Owners)
+      Logger.Info($"[Harmony] owner={patch.owner}, priority={patch.priority}");
+
+  foreach (Patch patch in info.Prefixes)
+      Logger.Info($"[Harmony] prefix owner={patch.owner}");
+
+10.3 查看自己补了哪些方法
+--------------------------------------------------------------
+  foreach (MethodBase method in _harmony.GetPatchedMethods())
+      Logger.Info(method.FullDescription());
+
+10.4 优先级与共存
+--------------------------------------------------------------
+  [HarmonyPriority(Priority.High)]       // 高优先级先执行 (Prefix)
+  [HarmonyBefore("com.other.plugin")]    // 排在某个 Harmony ID 之前
+  [HarmonyAfter("com.other.plugin")]     // 排在某个 Harmony ID 之后
+
+  HarmonyPriority 可用值:
+    Priority.First / VeryHigh / High / Normal / Low / VeryLow / Last
+
+  · 多个插件补同一个方法时, 用 HarmonyBefore/After 明确顺序
+  · 不要假设自己的 Prefix 一定先执行
+  · Postfix 的执行顺序通常与 Prefix 相反, 需要时用 __state 传递信息
+
+10.5 常见错误
+--------------------------------------------------------------
+  现象: 补丁完全没触发
+    原因: 目标方法找错 / 重载选错 / 泛型没闭合 / 方法被内联 / PatchAll 没扫到
+    处理: 打印 AccessTools.Method 是否为 null; 用 GetPatchedMethods 确认
+
+  现象: 同一个效果触发两次
+    原因: Enable 被调用两次 / reload 前没 Unpatch / PatchAll 重复执行
+    处理: Disable 里 UnpatchAll(自己的 ID); 用静态 bool 防重入
+
+  现象: HarmonyException: IL Compile Error
+    原因: Transpiler 改坏栈 / 插入指令参数不对
+    处理: 先返回原 instructions 确认能跑; 再逐步加 Match/Insert; 打印 IL
+
+  现象: 补丁里 NullReferenceException
+    原因: __instance 已销毁 / 字段名写错 / 目标对象未初始化
+    处理: 判空; 用 Finalizer 兜底; 检查游戏版本
+
+  现象: 游戏更新后 MissingMethodException
+    原因: 方法签名/名称变了
+    处理: 重新用 dnSpy/07 索引核对; 给补丁加版本检查
+
+  现象: 和 Exiled 补丁冲突
+    原因: 两个 Harmony 版本/两个补丁改同一段 IL
+    处理: 统一 0Harmony 版本; 用 HarmonyBefore/After; 必要时放弃 Transpiler
+
+
+十一、完整可编译示例
+================================================================================
+  using HarmonyLib;
+  using LabApi.Features;
+  using LabApi.Features.Console;
+  using LabApi.Loader.Features.Plugins;
+  using PlayerStatsSystem;
+  using System;
+  using System.Reflection;
+
+  public sealed class HarmonyDemoPlugin : Plugin
+  {
+      public override string Name => "HarmonyDemo";
+      public override string Description => "Harmony patch demo";
+      public override string Author => "You";
+      public override Version RequiredApiVersion => LabApiProperties.CurrentVersion;
+
+      private Harmony? _harmony;
+
+      public override void Enable()
+      {
+          _harmony = new Harmony("com.example.harmonydemo");
+          _harmony.PatchAll(Assembly.GetExecutingAssembly());
+
+          foreach (MethodBase method in _harmony.GetPatchedMethods())
+              Logger.Info($"[Harmony] patched {method.DeclaringType?.FullName}.{method.Name}");
+      }
+
+      public override void Disable()
+      {
+          if (_harmony == null)
+              return;
+
+          _harmony.UnpatchAll(_harmony.Id);
+          _harmony = null;
+      }
+  }
+
+  [HarmonyPatch(typeof(PlayerStats), nameof(PlayerStats.DealDamage))]
+  internal static class DamageLoggerPatch
+  {
+      [HarmonyPrefix]
+      private static void Prefix(PlayerStats __instance, DamageHandlerBase handler)
+      {
+          Logger.Info($"[Harmony] DealDamage amount={handler.Damage}");
+      }
+
+      [HarmonyFinalizer]
+      private static Exception? Finalizer(Exception __exception)
+      {
+          if (__exception != null)
+              Logger.Error($"[Harmony] DealDamage exception: {__exception}");
+
+          return null;
+      }
+  }
+
+
+十二、上线前检查清单
+================================================================================
+  [ ] Harmony ID 全局唯一 (com.作者.插件)
+  [ ] Disable 里调用了 UnpatchAll(自己的 ID)
+  [ ] 没有使用无参数的 UnpatchAll()
+  [ ] 每个 AccessTools.Method 都做了 null 检查
+  [ ] Prefix 返回 false 时设置了 __result
+  [ ] Postfix 用 __runOriginal 判断原方法是否执行
+  [ ] Finalizer/异常日志已加
+  [ ] 没有在 Update/高频方法里做重活
+  [ ] Transpiler 全部用模式匹配 + ThrowIfInvalid
+  [ ] 在测试服验证过 reload / 回合结束 / 玩家断线
+  [ ] 没有把 0Harmony.dll 复制进插件目录
+  [ ] 记录了补丁对应的游戏版本, 游戏更新后重新核对
+
+================================================================================
+结束
+================================================================================

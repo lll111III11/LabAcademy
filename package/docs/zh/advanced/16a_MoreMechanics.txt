@@ -1,0 +1,271 @@
+================================================================================
+16_更多机制详解 —— 源码深度挖掘：从微小操作到系统级全控制
+================================================================================
+整理日期: 2026-09-02 (16号文档 · 与 00-15 配套)
+编写方式: 由一人从源码中逐个提取 API 信息, 排编整理成册 (官方源码 v1.1.7 + 游戏程序集)
+出处: 官方开源仓库源码 + 联网搜索验证 + 游戏程序集反编译源码交叉验证
+
+本文件目的: 把前面文档没来得及展开的所有"微小但有用"的机制全部挖出来,
+从最底层的帧循环到最顶层的回合管理, 一个不漏。按"你能做什么"分组。
+
+================================================================================
+一、成就系统（Achievements）—— 给玩家解锁成就
+================================================================================
+[原理] 服务器通过 Mirror 网络消息通知客户端解锁成就。
+       客户端收到后弹出 Steam 成就提示。
+
+[全部52个成就名] (AchievementName 枚举, 源码逐条提取):
+  TurnThemAll / Pacified / MelancholyOfDecay / DontBlink / LightsOut /
+  ItsAlwaysLeft / AccessGranted / DeltaCommand / ProceedWithCaution /
+  Friendship / ForScience / IsThisThingOn / FireInTheHole / HeWillBeBack /
+  BePoliteBeEfficient / ExecutiveAccess / SecureContainProtect / TMinus /
+  ChangeInCommand / ThatCanBeUseful / JustResources / ThatWasClose /
+  SomethingDoneRight / WalkItOff / AnomalouslyEfficient / MicrowaveMeal /
+  EscapeArtist / Escape207 / CrisisAverted / DidntEvenFeelThat /
+  IllPassThanks / Overcurrent / PropertyOfChaos / Overtime / RuleBreaker /
+  CompleteTheMission / ArmyOfOne / LMGG / OnSpeakingTerms / HatsOffToYou /
+  Hawkeye / AmnesticAmbush / AfterlifeCommunicator / SignalLost / ThinkFast /
+  TrilateralTermination / MutuallyAssuredDestruction / UndeadSpaceProgram /
+  ArizonaRanger / Matador / ToothAndNail
+
+[给玩家解锁成就的方法]
+  直接通过 Mirror 发送网络消息:
+    hub.networkIdentity.connectionToClient.Send(
+        new AchievementManager.AchievementMessage { AchievementId = (byte)AchievementName.TurnThemAll });
+
+  或者触发对应的 AchievementHandler (31个处理器类在 Achievements.Handlers 命名空间):
+    GeneralDamageHandler / EscapeHandler / ItemPickupHandler / RespawnHandler 等
+
+[控制开关]
+  AchievementManager.AchievementsDisabled = true;   // 全服禁用成就系统
+
+================================================================================
+二、音响系统 SpeakerToy —— 3D音频播放（比AudioTransmitter更高层）
+================================================================================
+[LabApi SpeakerToy 封装] (完全服务端控制, 无需音频文件, 直接喂采样)
+  创建: SpeakerToy.Create(position, rotation, scale, networkSpawn: true)
+  属性:
+    ControllerId (byte)       每个音响的独立ID(0-255, 用GetTransmitter获取)
+    IsSpatial (bool)          是否3D空间音效(true=距离衰减)
+    Volume (float)            音量(0-1)
+    MinDistance / MaxDistance 3D音频衰减距离
+    CurrentPosition           当前播放位置(采样偏移)
+    IsLooping / IsPlaying / IsPaused
+    CurrentDuration           已播放时长(秒)
+    CurrentRemainingDuration  剩余时长(秒)
+    QueuedClipsCount / QueuedClipsDuration  队列中音频数和总时长
+    ValidPlayers              Func<Player, bool> 过滤哪些玩家能听到
+    Transmitter               底层 AudioTransmitter(喂 float[] 采样)
+
+[播放控制方法]
+  speaker.Play(float[] samples, queue: true, loop: false)
+  speaker.Pause() / Resume() / Stop() / Skip(count)
+  // 静态方法也可以:
+  SpeakerToy.Play(controllerId, samples, queue, loop)
+  SpeakerToy.Pause(controllerId) / Resume / Stop / Skip
+
+[实际用法 —— 播放一段音频文件]
+  1. 用 NAudio 或其他库把 mp3/wav 解码为 48kHz 单声道 float[]
+  2. SpeakerToy.Create(position) → 获取 SpeakerToy 实例
+  3. speaker.Play(audioSamples, queue: false, loop: false)
+  ★ 注意: 音频文件需要你自己解码, LabApi 不带解码器
+  ★ 社区方案: SecretLabNAudio 插件提供完整的音频文件解码+播放管线
+
+[多音响管理]
+  SpeakerToy.GetTransmitter(controllerId)  按ID获取发射器
+  每个音响独立 ControllerId, 互不干扰
+
+================================================================================
+三、灯光系统详解（不止 Map.TurnOffLights）
+================================================================================
+[三种灯]
+  1. RoomLightController  每个房间的灯(约50盏, 挂在每个房间的GameObject上)
+     LightsEnabled         灯开关
+     OverrideColor         覆盖色(设了就忽略默认色)
+     ServerFlickerLights(dur)  闪烁 dur 秒
+     NetworkLightsEnabled / NetworkOverrideColor  同步属性
+
+  2. LightSourceToy       独立点光源(可生成/可挂载/可移动)
+     LightIntensity       光强
+     LightRange           照射距离
+     LightColor           颜色
+     ShadowType           阴影(None/Hard/Soft)
+     ShadowStrength       阴影强度
+     LightType            Point/Spot/Directional
+     LightShape           光斑形状
+     SpotAngle/InnerSpotAngle  聚光角度
+
+  3. RoomLight            房间墙壁灯(物理Light组件)
+     DefaultWarheadColor = (1, 0.2, 0.2)  核弹红光
+
+[灯光配方]
+  [全服断电]    Map.TurnOffLights()                    无限断电
+  [区域断电]    Map.TurnOffLights(30f, FacilityZone.LightContainment)
+  [全图红光]    Map.SetColorOfLights(Color.red)
+  [闪烁警报]    Map.TurnOffLights(5f); 然后每帧 TurnOn/Off
+  [单个房间]    room.LightController.LightsEnabled = false
+  [自定义灯]    LightSourceToy.Create(pos) → 设置属性 → Spawn()
+  [079断电事件] ServerEvents.BlastDoorChanged / RoomLightChanged
+
+================================================================================
+四、地图生成系统 —— 完整控制
+================================================================================
+[种子控制]
+  ServerEvents.MapGenerating += ev => { ev.Seed = 你的种子; };
+  → 写死种子 = 每回合同一张地图(适合做固定布局的小游戏服)
+
+[生成阶段监听] (8个阶段, 用原生事件)
+  SeedSynchronizer.OnGenerationStage += phase =>
+  {
+      switch (phase)
+      {
+          case MapGenerationPhase.RoomCoordsRegistrations: break;
+          case MapGenerationPhase.ParentRoomRegistration: break;
+          case MapGenerationPhase.RelativePositioningWaypoints: break;
+          case MapGenerationPhase.ComplexDecorationsAndClutter: break;
+          case MapGenerationPhase.SimpleDecorations: break;
+          case MapGenerationPhase.CullingCaching: break;
+          case MapGenerationPhase.SpawnableStructures: break;
+          case MapGenerationPhase.StaticBatching: break;
+      }
+  };
+
+[生成完毕后操作]
+  ServerEvents.MapGenerated += ev =>
+  {
+      // 此时 Map.Rooms / Map.Doors / Map.Elevators 全部可查
+      // 可以在这里做: 修改门锁 / 填充储物柜 / 添加标记 / 预生成物体
+  };
+
+[RoomIdentifier 内部结构]
+  每个房间有: Name(RoomName枚举) / Shape(RoomShape) / Zone(FacilityZone)
+  ConnectedRooms / AdjacentRooms / LightControllers / Doors / Cameras
+
+[相对定位系统] (RelativePositioning 命名空间, 16个文件)
+  WaypointBase → AdminToyWaypoint / ElevatorWaypoint / LockerWaypoint / NetIdWaypoint
+  RelativePosition     相对坐标(基于最近路标的偏移, 解决跨地图同步)
+  TransformWaypointFollower / RigidBodyWaypointFollower   跟随器
+  ★ 这是游戏内部做"位置同步"的底层, AdminToy 自动使用
+
+================================================================================
+五、广播系统底层（不止 SendBroadcast）
+================================================================================
+[游戏原生 Broadcast 类] (NetworkBehaviour, 挂在 LocalHub 上)
+  四个 RPC 方法:
+    TargetAddElement(conn, data, time, flags)   定向给一人
+    RpcAddElement(data, time, flags)            广播给全服
+    TargetClearElements(conn)                   清除一人
+    RpcClearElements()                          清除全服
+
+[LabApi 封装对照]
+  player.SendBroadcast(msg, time)           → TargetAddElement
+  Server.SendBroadcast(msg, time)           → RpcAddElement
+  player.ClearBroadcasts()                  → TargetClearElements
+  Server.ClearBroadcasts()                  → RpcClearElements
+
+[高级用法 —— 直接触发 RPC(绕过 LabApi 封装)]
+  var broadcast = Broadcast.Singleton;   // 获取实例
+  broadcast.TargetAddElement(conn, "文本", 10, Broadcast.BroadcastFlags.Normal);
+  broadcast.RpcAddElement("全服文本", 10, Broadcast.BroadcastFlags.Normal);
+  broadcast.TargetClearElements(conn);
+  broadcast.RpcClearElements();
+
+  ★ BroadcastFlags:
+    Normal = 0     正常
+    Truncated = 1  截断模式
+    AdminChat = 2  管理员频道样式
+
+================================================================================
+六、玩家内部子系统（hub.xxx 完整清单）
+================================================================================
+  ReferenceHub 是每个玩家的"总枢纽", 下面是全部 19 个子系统:
+
+  hub.nicknameSync              NicknameSync           昵称系统
+  hub.playerStats               PlayerStats            生命/伤害系统
+  hub.inventory                 Inventory              背包系统
+  hub.roleManager               PlayerRoleManager      角色管理
+  hub.serverRoles               ServerRoles            RA权限/徽章
+  hub.authManager               PlayerAuthenticationManager  认证
+  hub.playerEffectsController   PlayerEffectsController 状态效果
+  hub.gameConsoleTransmission   GameConsoleTransmission 游戏控制台
+  hub.queryProcessor            QueryProcessor          控制台处理
+  hub.characterClassManager     CharacterClassManager   旧版角色管理
+  hub.hints                     HintDisplay            原生提示系统
+  hub.searchCoordinator         SearchCoordinator      搜身协调
+  hub.interCoordinator          InteractionCoordinator  交互协调
+  hub.encryptedChannelManager   EncryptedChannelManager 加密频道
+  hub.playerRateLimitHandler    PlayerRateLimitHandler  限速器
+  hub.networkIdentity           NetworkIdentity         Mirror身份
+  hub.PlayerCameraReference     Transform              相机锚点
+  hub.voiceModule               VoiceModuleBase        语音模块
+  hub.aspectRatioSync           AspectRatioSync        画面比例
+
+  ★ 高级用法 = 直接操作这些子系统, 绕过 LabApi 的封装层
+
+================================================================================
+七、帧循环系统（StaticUnityMethods —— 服务器端的 Update）
+================================================================================
+  服务器没有 Unity 的 Update, LabAPI 提供了替代方案:
+    StaticUnityMethods.OnUpdate      每帧(等价于 MonoBehaviour.Update)
+    StaticUnityMethods.OnFixedUpdate 每固定帧(等价于 FixedUpdate)
+    StaticUnityMethods.OnLateUpdate  每帧末尾(等价于 LateUpdate)
+    StaticUnityMethods.OnGui         每帧GUI
+    StaticUnityMethods.IsPlaying     是否在游戏中(非大厅)
+
+  用法: 直接 += 订阅, 注意性能(每帧都跑, 不要做重操作)
+    StaticUnityMethods.OnUpdate += () =>
+    {
+        if (!StaticUnityMethods.IsPlaying) return;
+        // 你的每帧逻辑
+    };
+
+  更好的方式: MEC 协程(带延时, 不占每帧)
+    Timing.RunCoroutine(MyRoutine());
+    IEnumerator<float> MyRoutine()
+    {
+        yield return Timing.WaitForSeconds(5f);   // 等5秒
+        // 执行
+    }
+
+================================================================================
+八、游戏原生事件全表（LabApi 377 事件之外的第二层）
+================================================================================
+  以下事件直接用 C# += 订阅(不需要 LabApi 包装, 但也可以通过 LabApi 找到):
+  完整清单见 14 号文档, 此处列出最重要的新增发现:
+
+  [玩家子系统事件]
+    PlayerStats.OnAnyPlayerDamaged / OnAnyPlayerDied
+    PlayerStats.OnThisPlayerDamaged / OnThisPlayerDied  (实例事件)
+    Inventory.OnCurrentItemChanged / OnAmmoModified / OnItemsModified
+    InventoryExtensions.OnItemAdded / OnItemRemoved / OnInventoryDropped
+
+  [武器事件]
+    ShotEventManager.OnShot(shot)                      开枪
+    HitscanHitregModuleBase.ServerAnyPlayerFired        任意玩家开火
+    AttachmentsUtils.OnAttachmentsApplied               配件应用
+    CylinderAmmoModule.OnChambersModified              左轮弹巢变化
+    FlashlightAttachment.OnAnyStatusChanged            枪灯开关
+
+  [世界事件]
+    ElevatorChamber.OnElevatorMoved / OnElevatorSpawned / OnElevatorRemoved
+    DoorEvents.OnDoorAction(door, action, hub)
+    RoomIdentifier.OnAdded / OnRemoved
+    RoomLightController.OnAdded / OnRemoved
+    TeslaGate.OnBursted / OnBurstComplete
+    AdminToyBase.OnAdded / OnRemoved
+
+  [SCP 内部事件]
+    Scp096TargetsTracker.OnTargetAdded / OnTargetRemoved
+    Scp079Generator.OnGeneratorEngaged
+    Scp127TierManagerModule.ServerOnKilled / ServerOnDamaged
+    Scp1507VocalizeAbility.OnServerVocalize
+    Scp173CharacterModel.OnFrozen
+
+  [底层网络事件]
+    CustomNetworkManager.OnClientReady / OnClientStarted
+    PlayerAuthenticationManager.OnInstanceModeChanged / OnSyncedUserIdAssigned
+    StaticUnityMethods.OnUpdate / OnFixedUpdate / OnLateUpdate
+
+  ★ 这些事件是 LabApi 没包装的"原生 C# 事件", 直接用 += 订阅即可。
+    它们比 LabApi 事件更底层, 能拿到 LabApi 层面看不到的信息。
+================================================================================

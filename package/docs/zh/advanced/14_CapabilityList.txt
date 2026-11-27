@@ -1,0 +1,286 @@
+﻿================================================================================
+SCP:SL 全量能力清单 —— 原生事件全表 + 单玩家机制 + 能力矩阵 (最终篇)
+================================================================================
+整理日期: 2026-09-02 (14号文档 · 与 00-13 配套 · 本套收官之作)
+编写方式: 由一人从源码中逐个提取 API 信息, 排编整理成册 (官方源码 v1.1.7 + 游戏程序集)
+
+事件体系一共有三层, 本文档补全第二层:
+  第一层: LabApi 377 个事件 (见 01 文档, 常用层)
+  第二层: 游戏本体约 170 个原生静态事件 (本文档, 底层细节层)
+  第三层: Harmony 补丁 (任意方法, 见 00 文档第十一节)
+================================================================================
+SCP:SL 全量能力清单 —— 原生事件全表 + 单玩家机制 + 能力矩阵 (最终篇)
+================================================================================
+整理日期: 2026-09-02 (14号文档 · 与 00-13 配套 · 本套收官之作)
+编写方式: 由一人从源码中逐个提取 API 信息, 排编整理成册
+
+事件体系一共有三层, 本文档补全第二层:
+  第一层: LabApi 377 个事件 (见 01 文档, 常用层)
+  第二层: 游戏本体 ~170 个原生静态事件 (本文档, 底层细节层 ★新挖)
+  第三层: Harmony 补丁 (任意方法, 见 00 文档第十一节)
+
+================================================================================
+一、游戏原生静态事件全表（源码逐条提取, 可直接 += 订阅）
+================================================================================
+[玩家生命周期]
+  ReferenceHub.OnPlayerAdded / OnPlayerRemoved / OnBeforePlayerDestroyed
+  PlayerAuthenticationManager.OnInstanceModeChanged / OnSyncedUserIdAssigned
+  AFKManager.OnAFKKick                                    AFK 踢人前触发
+  Shutdown.OnQuit
+
+[回合流程]
+  CharacterClassManager.OnRoundStarted / ServerOnRoundStartTriggered /
+    ServerWaitingForPlayers / OnMaxPlayersChanged
+  RoundSummary.OnRoundEnded                                回合结束(带 LeadingTeam)
+  RoundRestart.OnRestartTriggered                          重启触发
+  RoleAssigner.OnBeforePlayersSpawned / OnPlayersSpawned   开局发角色前后
+
+[角色系统]
+  PlayerRoleManager.OnRoleChanged / OnServerRoleSet        任何玩家角色变化
+  FpcServerPositionDistributor.RoleSyncEvent               角色同步(可改写!)
+
+[伤害/死亡]
+  PlayerStats.OnAnyPlayerDamaged(hub, handler)             任意玩家受伤
+  PlayerStats.OnAnyPlayerDied(hub, handler)                任意玩家死亡
+
+[背包/物品]
+  InventoryExtensions.OnItemAdded / OnItemRemoved(hub,item,pickup)
+  InventoryExtensions.OnInventoryDropped
+  Inventory.OnCurrentItemChanged(hub,old,new) / OnAmmoModified / OnItemsModified
+  ItemBase.OnItemAdded / OnItemRemoved
+  ItemPickupBase.OnPickupAdded / OnPickupDestroyed / OnBeforePickupDestroyed
+  UsableItemsController.ServerOnUsingCompleted             物品使用完成
+  AttachmentsUtils.OnAttachmentsApplied                    配件应用
+  ShotEventManager.OnShot                                  开枪
+  HitscanHitregModuleBase.ServerAnyPlayerFired             任意玩家开火
+  CylinderAmmoModule.OnChambersModified                   左轮弹巢变化
+  ExplosionGrenade.OnExploded                              手雷爆炸
+  Coin.OnFlipped                                           硬币翻转
+  KeycardItem.OnKeycardUsed                                刷卡
+  ChaosKeycardItem.OnDetailedUse / OnSnakeMovementDirChanged
+
+[门/电梯/房间/灯]
+  DoorEvents.OnDoorAction(door, action, hub)               ★所有门动作总事件
+  DoorVariant.OnInstanceCreated / OnInstanceRemoved
+  DoorEventOpenerExtension.OnDoorsTriggerred
+  ElevatorChamber.OnElevatorMoved / OnElevatorSpawned / OnElevatorRemoved
+  ElevatorDoor.OnLocksChanged
+  RoomIdentifier.OnAdded / OnRemoved
+  RoomLightController.OnAdded / OnRemoved
+
+[电塔]
+  TeslaGate.OnAdded / OnRemoved / OnBursted / OnBurstComplete
+
+[核弹]
+  AlphaWarheadController.OnDetonated / OnProgressChanged(bool)
+
+[地图生成]
+  SeedSynchronizer.OnBeforeGenerated / OnGenerationStage / OnGenerationFinished
+
+[逃脱/口袋]
+  Escape.OnServerPlayerEscape
+  PocketDimensionTeleport.OnPlayerEscapePocketDimension / OnAdded / OnRemoved
+
+[尸体]
+  RagdollManager.OnRagdollSpawned / OnRagdollRemoved / ServerOnRagdollCreated
+
+[效果系统]
+  StatusEffectBase.OnIntensityChanged(effect, old, new)    任意效果强度变化
+  StatusEffectBase.OnEnabled / OnDisabled
+
+[语音/禁言]
+  VoiceChatMutes.OnFlagsSet(hub, flags)
+  VoiceTransceiver.OnVoiceMessageReceiving                 ★语音消息接收(最底层)
+  VoiceChatPrivacySettings.OnUserFlagsChanged
+  VoiceChatReceivePrefs.OnFlagsReceived
+
+[CASSIE 广播]
+  CassieLineSource.OnStartedPlaying
+  CassieScpTerminationAnnouncement.OnAnnouncementFinishedPlaying
+  CassieWaveAnnouncement.OnAnnouncementFinishedPlaying
+
+[刷兵波]
+  WaveManager.OnWaveTrigger / OnWaveSpawned(wave, players) / OnWaveUpdateMsgReceived
+
+[SCP-079 全套]
+  Scp079Camera.OnAnyCameraStateChanged / OnInstanceCreated / OnInstanceRemoved
+  Scp079DoorAbility.OnServerAnyDoorInteraction
+  Scp079DoorLockChanger.OnServerDoorLocked / Scp079DoorStateChanger.OnServerDoorToggled
+  Scp079ElevatorStateChanger.OnServerElevatorDoorClosed
+  Scp079Generator.OnGeneratorEngaged / OnCount
+  Scp079LockdownRoomAbility.OnServerDoorLocked / OnServerLockdown
+  Scp079PingInstance.OnSpawned / Scp079RewardManager.OnRoomMarked
+
+[其他 SCP]
+  Scp096TargetsTracker.OnTargetAdded / OnTargetRemoved
+  Scp106Attack.OnPlayerTeleported / Scp106SinkholeController.OnSubmergeStateChange
+  Scp106PocketItemManager.OnPocketItemAdded / OnPocketItemRemoved
+  Scp127TierManagerModule.ServerOnKilled / ServerOnDamaged / ServerOnLevelledUp
+  Scp127VoiceLineManagerModule.OnServerVoiceLineSent / OnBeforeFriendshipReset
+  Scp1344HumanXrayProvider.OnPlayerSeen / Scp1344NetworkHandler.OnStatusChanged
+  Scp1507VocalizeAbility.OnServerVocalize / Scp1507Model.OnFootstepPlayed
+  Scp1509Item.OnRpcReceived / Scp1576Pickup.OnHornPositionUpdated
+  Scp173CharacterModel.OnFrozen / Scp173ChaseThemeProvider.OnPlayerEscapeScp173
+  Scp2176Projectile.OnServerShattered / Scp2536GiftController.OnServerOpenGift
+  Scp330NetworkHandler.OnClientSelectMessageReceived
+  Scp3114Reveal.OnRevealFail / Scp914Upgrader.OnUpgraded(result, setting)
+
+[管理玩具/结构]
+  AdminToyBase.OnAdded / OnRemoved
+  SpawnableStructure.OnAdded / OnRemoved
+  SpawnableCullingParent.OnAdded / OnRemoved
+  SpawnableRipple.OnSpawned
+
+[交互]
+  InteractionCoordinator.OnClientInteracted
+  Intercom.OnServerBeginUsage
+
+[缴械]
+  DisarmingHandlers.OnPlayerDisarmed
+
+[观战]
+  SpectatableModuleBase.OnAdded / OnRemoved / SpectatorTargetTracker.OnTargetChanged
+
+[UI/设置]
+  ServerSpecificSettingsSync.ServerOnSettingValueReceived / ServerOnStatusReceived
+  PlayerPrefsSl.SettingChanged / SettingRemoved / SettingsRefreshed
+  HideHUDController.ToggleHUD
+
+[帧循环引擎级 ★做高精度计时用]
+  StaticUnityMethods.OnUpdate / OnFixedUpdate / OnLateUpdate / OnGui
+
+[网络底层]
+  CustomNetworkManager.OnClientReady / OnClientStarted
+
+
+================================================================================
+二、单玩家级机制（"单人回合重启"等系统机制全解）
+================================================================================
+[需求原型: 把一个玩家单独拉入"回合重启", 不动其他人]
+
+  方案A —— player.Reconnect(delay, isFastRestart)      ★最贴近"单人重启"
+    player.Reconnect(1f, true);
+    → 该玩家的客户端被送回加载界面, 快速重进本服 = 只有他一个人"重启"了
+    → 适合: 卡死修复/单人送回开局状态
+
+  方案B —— player.RedirectToServer(port)                单人转服
+    player.RedirectToServer(7778);
+    → 该玩家被转到同机器另一端口的服务器(双人服/小游戏服跳转)
+
+  方案C —— 单人"重置到开局"(不重连, 最顺滑)
+    player.ClearInventory();                              清背包
+    player.SetRole(RoleTypeId.ClassD, RoleChangeReason.Respawn);
+                                                          重置为D级
+    player.Position = 出生点;                              归位
+    → 相当于给他一个人"重启了回合", 其他玩家毫无感知
+
+  方案D —— Round.Restart() 是全服的(对照组), 单人别用
+
+[其他单玩家级系统机制一览]
+  player.Disconnect(reason)          单独断开某玩家
+  player.Ban / Kick                  单独封禁/踢出
+  player.RedirectToServer            转服
+  player.Reconnect                   重连
+  player.IsGodModeEnabled / IsBypassEnabled / IsNoclipEnabled   单人开关
+  player.Gravity                     单人重力(太空玩法)
+  player.Scale                       单人体型
+  player.SetRole                     单人换角色(含装备/出生点控制)
+  player.CreateAhpProcess            单人护盾进程
+  player.EnableEffect                单人效果
+  player.MaxHealth                   单人血量上限
+  VoiceChatMutes.SetFlags / player.Mute / IntercomMute     单人禁言
+  ReservedSlots.Add(userId)          单人预留位
+  Whitelist.Add / Remove             白名单
+
+================================================================================
+三、能力矩阵 —— 这个框架能做到的一切(按意图查表)
+================================================================================
+[玩家流]
+  进服欢迎/离服告别/中途加入特殊处理/防多开(Ban)/转服分流/白名单准入
+
+[回合流]
+  强制开局(Round.Start)/锁回合(不结束)/强制结束/静默重启(无缝换图)
+  开局给指定玩家发角色(RoleAssign)/波次控制(WaveManager 事件)
+  ★单人回合重启见第二节
+
+[生命与数值]
+  任意伤害类型(CustomReasonDamageHandler)/治疗/AHP多进程/SCP休姆盾
+  无敌/免伤(事件取消)/倒计时血条(周期 SendHint)
+  死亡不掉落(Dying事件取消)/击杀播报/连杀统计
+
+[物品与装备]
+  给/收/换/强化(Loadout事件改配装)/914自定义加工(SetItemProcessor)
+  弹药自由/爆仓物品/GiveCandy 糖果/钥匙卡权限定制
+
+[效果]
+  110种状态效果(11号文档)/强度时长精确控制/单人不同效果
+
+[位置与物理]
+  传送/重力/体型/速度(MovementBoost)/击飞(Damage带force)
+  房间感知(RoomChanged/ZoneChanged事件)/口袋维度进出控制
+
+[通信与显示]
+  Broadcast中央大字/Hint底部动画提示/控制台消息/CASSIE语音(13号文档)
+  TextToy世界文字/告示牌/头顶称号/3D音响/渐显动画(HintEffectPresets)
+
+[地图控制]
+  门开闭锁(DoorLockReason)/电梯调度/房间灯开关变色/断电(Map.TurnOffLights)
+  电塔触发与冷却/发电机/储物柜填充/搜身
+
+[核弹]
+  启动/停止/立即引爆/防爆(WarheadEvents.Starting取消)
+  改倒计时(Warhead.DetonationTime)/防爆门
+
+[世界生成]
+  固定种子/生成阶段监听/地图重生成/开局物品表(InitiallySpawnedItems)
+  Toys生成销毁挂载/InteractableToy可交互物件
+
+[假人系统]
+  DummyUtils.SpawnDummy 生成/RA面板按钮控制(12号文档)
+  假人跟随(FollowDummyCommand参考)/按键模拟(DummyKeyEmulator)
+
+[交互UI]
+  SSS全套控件(12号文档)/RA关键词面板/RA列表装饰
+  剪贴板按钮/按住防误触/玩家改键(键位绑定)/分页菜单/跨服共享偏好
+
+[音频]
+  Cassie.Message 语音/CassieTtsPayload 新版TTS/GlitchyMessage 故障音
+  SpeakerToy 3D点位音频/AudioTransmitter 48kHz采样直放(限指定听众)
+
+[网络与转发]
+  单人转服/重连/断开/QueryProtocol查询(外部查询服务器状态)
+
+[权限与管理]
+  自定义权限字符串(permissions.yml)/运行时加权限/IP黑名单
+  全部PlayerPermissions位标志(06号文档完整表)
+
+[数据]
+  config.yml 自动加载/properties.yml 启停/CustomDataStore按玩家挂数据
+  JSON自由读写(参考LevelSystem套路)/收集游戏配置(ConfigFile)
+
+[计时与循环]
+  MEC协程(Timing.RunCoroutine/CallDelayed)/StaticUnityMethods.OnUpdate帧循环
+  回合结束自动清理(KillCoroutines防泄漏)
+
+[事件兜底]
+  LabApi 377事件(01文档)+原生170事件(本文档)+Harmony任意方法(00文档)
+  三层全覆盖: 找不到的事件基本不存在
+
+================================================================================
+四、终极速查：按"我想做X"索引
+================================================================================
+  我想给玩家头顶加称号        → TextToy + Parent=player.Camera (13号)
+  我想做单人小游戏服跳转      → player.RedirectToServer (本文档二)
+  我想全服投票换模式          → SSS下拉+ServerOnSettingValueReceived (12号)
+  我想让门只对VIP开           → PlayerEvents.InteractingDoor取消 (01号)
+  我想自定义死亡不掉物        → PlayerEvents.Dying取消 (01号)
+  我想做倒计时血条            → 周期SendHint+IntHintParameter (13号)
+  我想开局固定地图            → MapGenerating事件设Seed (13号)
+  我想按M键跳舞               → SSKeybindSetting (12号)
+  我想给假人加控制按钮        → IRootDummyActionProvider (12号)
+  我想语音广播带中文          → Cassie不支持,用SpeakerToy放TTS音频 (13号)
+  我想单人重开一局            → Reconnect/SetRole组合 (本文档二)
+  我想监控谁开枪打谁          → ShotEventManager.OnShot 或 PlayerEvents (01)
+  我想无限技能循环            → StaticUnityMethods.OnUpdate (本文档一)
+================================================================================
+

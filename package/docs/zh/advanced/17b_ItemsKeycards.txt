@@ -1,0 +1,248 @@
+================================================================================
+SCP:SL 物品与钥匙卡系统详解 —— 权限/配装/武器/护甲/投掷物 (源码级)
+================================================================================
+整理日期: 2026-09-02 (17号文档 · 与 00-16 配套)
+编写方式: 由一人从源码中逐个提取 API 信息, 排编整理成册 (官方源码 v1.1.7 + 游戏程序集)
+本文件目的: 把"钥匙卡怎么开门的/自定义钥匙卡怎么做/武器配件怎么改/护甲怎么算"
+这四个核心物品机制, 从数据结构到调用链全部讲透。
+
+================================================================================
+一、DoorPermissionFlags —— 门权限位标志全表（钥匙卡开门的核心）
+================================================================================
+  位标志(ushort), 钥匙卡与门的"匹配"就是两组标志位的与运算:
+
+  None                    = 0        无权限
+  Checkpoints             = 1        检查点
+  ExitGates               = 2        出口大门
+  Intercom                = 4        广播室
+  AlphaWarhead            = 8        核弹室
+  ContainmentLevelOne     = 0x10     收容一级
+  ContainmentLevelTwo     = 0x20     收容二级
+  ContainmentLevelThree   = 0x40     收容三级
+  ArmoryLevelOne          = 0x80     武库一级
+  ArmoryLevelTwo          = 0x100    武库二级
+  ArmoryLevelThree        = 0x200    武库三级
+  ScpOverride             = 0x400    SCP万能钥匙
+  All                     = 65535    万能钥匙(所有位)
+
+  ★ 每扇门有一个 DoorPermissionFlags(需要的权限)
+  ★ 每张钥匙卡也有一个 DoorPermissionFlags(拥有的权限)
+  ★ 钥匙卡.Permissions & 门.Permissions != 0 → 能开门
+  ★ ScpOverride = 万能门禁(SCP角色不需要卡也能开的机制)
+
+================================================================================
+二、KeycardLevels —— 三轴权限体系（收容/武库/管理 各 0-3 级）
+================================================================================
+  LabApi 把门权限抽象成三个维度的等级(0-3):
+
+  Containment (收容等级)    → 对应 ContainmentLevelOne/Two/Three
+  Armory     (武库等级)     → 对应 ArmoryLevelOne/Two/Three
+  Admin      (管理等级)     → 对应 Checkpoints→ExitGates→AlphaWarhead
+
+  AdminLevels 官方定义:
+    [0] = None
+    [1] = Checkpoints | Intercom
+    [2] = ExitGates
+    [3] = AlphaWarhead
+
+  例: O5钥匙卡 = Containment:3, Armory:3, Admin:3 → 所有门都能开
+  例: 保洁卡   = Containment:1, Armory:0, Admin:1  → 只能开低级收容门+检查点
+
+  LabApi 获取: player.CurrentItem as KeycardItem → .Levels.Containment / .Armory / .Admin
+  LabApi 设置: [已校验 2026-09-28 修正] KeycardItem.Permissions 是**只读**的
+    (`public DoorPermissionFlags Permissions => Base.GetPermissions(null);` LabApi L10938, 无 setter)
+    → 不能 `card.Permissions = ...`(编译不过); 权限要在生成时用 KeycardLevels 一次性定好,
+      即 CreateCustomKeycard*(..., KeycardLevels, ...) 那条路
+
+================================================================================
+三、自定义钥匙卡 —— 四种官方模板（LabApi 封装, 一行生成）
+================================================================================
+  全部是 KeycardItem 的静态方法, 直接调用返回给玩家的自定义钥匙卡:
+
+  KeycardItem.CreateCustomKeycardSite02(
+      targetPlayer,     // 给谁
+      "物品名",          // 物品显示名
+      "持卡人名",        // 卡面上的持卡人姓名
+      "卡面标签",        // 卡面标签文字
+      permissions,       // KeycardLevels(三轴权限)
+      keycardColor,      // 卡底色
+      permissionsColor,  // 权限文字色
+      labelColor,        // 标签色
+      wearLevel          // 磨损度(0-255)
+  );
+
+  KeycardItem.CreateCustomKeycardTaskForce(
+      targetPlayer, itemName, holderName, permissions,
+      keycardColor, permissionsColor, "序列号文字", rankIndex
+  );  // 特遣队风格卡
+
+  KeycardItem.CreateCustomKeycardMetal(
+      targetPlayer, itemName, holderName, cardLabel, permissions,
+      keycardColor, permissionsColor, labelColor, wearLevel, "序列号"
+  );  // 金属卡(带序列号)
+
+  KeycardItem.CreateCustomKeycardManagement(
+      targetPlayer, itemName, cardLabel, permissions,
+      keycardColor, permissionsColor, labelColor
+  );  // 管理层卡
+
+  KeycardItem.CreateCustomCard(itemType, player, params object[] args)
+      // 通用入口, itemType 决定卡底模(必须以 Keycard 开头的 ItemType)
+
+  [实战示例 —— 给VIP发一张自定义O5卡]
+  var levels = new KeycardLevels(3, 3, 3);   // 收容3/武库3/管理3 = 全能
+  var card = KeycardItem.CreateCustomKeycardSite02(
+      player, "VIP通行证", player.Nickname, "SERVER VIP",
+      levels, Color.gold, Color.white, Color.black, 255);
+  player.AddItem(card);    // [已校验 2026-09-28] ⚠ 多余的: CreateCustomKeycard* / CreateCustomCard
+                           // 内部已经 `return (KeycardItem)targetPlayer.AddItem(itemType)`(LabApi L10986)
+                           // 卡片早已进背包, 再 AddItem 是重复添加
+
+================================================================================
+四、武器系统 FirearmItem —— 配件/弹药/弹匣/开火
+================================================================================
+[LabApi FirearmItem 完整属性]
+  FirearmCategory         武器分类(手枪/冲锋/霰弹/狙击/机枪)
+  AmmoType                使用的弹药口径(ItemType)
+  Cocked                  上膛状态(可override, 左轮/泵动有特殊逻辑)
+  BoltLocked              枪机锁定
+  OpenBolt                开放式枪机
+  Firerate                射速
+  MagazineInserted        弹匣是否插入
+  StoredAmmo              弹匣内弹药数
+  MaxAmmo                 弹匣容量(含配件加成)
+  ChamberedAmmo           膛内弹药(上膛的那发)
+  ChamberMax              膛内容量(通常1)
+  AttachmentsCode         配件位码(uint)
+  Attachments             Attachment[] 当前配件
+  Modules                 ModuleBase[] 武器模块
+  FlashlightEnabled       枪灯开关
+  IsReloading / IsUnloading / CanReload / CanUnload
+
+[配件系统]
+  AttachmentName 枚举     所有配件名(枪口/枪管/瞄具/弹匣/握把...)
+  player.CurrentItem as FirearmItem → .AttachmentsCode = 新码
+  .ValidateAttachmentsCode(code)     校验合法性
+  .CheckAttachmentsCode(AttachmentName.XXX)  检查是否有某配件
+  .ActiveAttachments                  当前激活的配件列表
+  .AvailableAttachmentsNames          可用配件列表
+
+[装填/退弹]
+  gun.Reload()      服务端装填(从背包弹药抽)
+  gun.Unload()      服务端退弹(弹匣退到背包)
+  gun.ReloaderModule.IsReloading / IsUnloading   // [已校验 2026-09-28] 编译不过: ReloaderModule 是
+                                                 // protected(LabApi L9924)。改用枪本身的门面属性:
+  gun.IsReloading / gun.IsUnloading / gun.IsReloadingOrUnloading   // ← 正确写法(LabApi L9629-9633)
+
+[弹匣模块 MagazineModule]
+  AmmoStored             弹匣内弹药
+  AmmoMax                弹匣容量(基础+配件加成)
+  MagazineInserted       弹匣是否在枪里
+  ServerSetInstanceAmmo(serial, amount)   设定某把枪的弹匣弹药
+  ServerInsertMagazine() / ServerRemoveMagazine()
+  ServerLoadAmmoFromInventory()           从背包弹药池装填
+  ServerModifyAmmo(±amt)                  直接修改弹匣弹药
+
+================================================================================
+五、护甲系统 BodyArmor —— 伤害吸收与容量限制
+================================================================================
+[护甲三件套]
+  ArmorLight  轻甲  / ArmorCombat 战斗甲 / ArmorHeavy 重甲
+
+[核心属性] (BodyArmor 源码)
+  HelmetEfficacy        头盔防护值(减少爆头伤害)
+  VestEfficacy          防弹衣防护值(减少躯干伤害)
+  AmmoLimits            ArmorAmmoLimit[] 每种弹药携带上限
+  CategoryLimits        ArmorCategoryLimitModifier[] 每类物品携带上限
+  MovementSpeedMultiplier  移速倍率(重甲更慢)
+  StaminaUsageMultiplier   体力消耗倍率
+  SprintingDisabled     是否禁跑
+  StaminaRegenMultiplier   体力回复倍率
+
+[ArmorAmmoLimit 结构] { AmmoType: ItemType, Limit: ushort }
+  → 护甲限制该口径弹药最多带多少发
+
+[ArmorCategoryLimitModifier 结构] { Category: ItemCategory, Limit: byte }
+  → 护甲限制该类别物品最多带几件
+
+[LabApi 简写]
+  player.CurrentItem as BodyArmorItem 的可读成员: IsMovementModifierActive / ActualMovementSpeedMultiplier
+    / IsStaminaModifierActive / ActualStaminaUsageMultiplier
+  // [已校验 2026-09-28 修正] 原写 ".IsWorn / .RemoveExcessOnDrop" 都不对:
+  //   IsWorn 属 Scp1344Item(SCP-1344眼镜, LabApi L12043), 不在 BodyArmorItem 上;
+  //   RemoveExcessOnDrop 已被标 [Obsolete("No longer usable", true)](L_9497-9507) → 调用即编译错误
+  ArmorCombat/ArmorHeavy 的移动/体力惩罚由源码自动计算
+
+================================================================================
+六、投掷物系统 ThrowableItem —— 弱投/强投/取消
+================================================================================
+  WeakThrowSettings      轻投参数(ProjectileSettings: 初速/上抛/扭矩/偏移)
+  FullThrowSettings      重投参数(同上, 力度更大)
+  ServerProcessThrowConfirmation(fullForce, startPos, startRot, startVel)
+                         服务端确认投掷(从客户端消息触发)
+  ServerProcessInitiation()   开始投掷动画
+  ServerProcessCancellation() 取消投掷
+  ThrownProjectile       投掷物实例(在空中的)
+  ★ TimedGrenadeProjectile 继承: RemainingTime 倒计时 / FuseEnd() 引爆
+  ★ ExplosiveGrenadeProjectile: MaxRadius / ScpDamageMultiplier
+  ★ FlashbangProjectile: BaseBlindTime / BlockingMask
+
+================================================================================
+七、Scp330 糖果系统（14种糖果 + 背包管理）
+================================================================================
+  CandyKindID 枚举(14种):
+    Rainbow(彩虹) Yellow / Purple / Red / Green / Blue / Pink / Orange /
+    White / Gray / Black / Brown / Evil(邪恶)
+  MaxCandies = 6       袋子最多6颗
+
+  LabApi Scp330Item 包装类:
+    .Candies              当前糖果列表(IReadOnlyList)
+    .SelectedCandyIndex   当前选中的糖果
+    .AddCandies(candies)  添加(自动同步)
+    .RemoveCandies(...)   移除
+    .SetCandies(...)      整体设置
+    .TryDrop(kind, out pickup)  丢出一颗
+
+  游戏底层 Scp330Bag:
+    TryAddSpecific(kind) / TryRemove(index) / SelectCandy(index) / DropCandy(index)
+    ServerRefreshBag()    同步到客户端
+    GrantCandy(hub, kind, reason)   InventoryExtensions 静态方法
+  ★ 每种糖果对应不同的 StatusEffect(吃下去触发)
+
+================================================================================
+八、Workstation 工作站（合成/改造系统）
+================================================================================
+  WorkstationStatus 枚举(状态机): Off → Booting(开机) → Online(可用) → Offline(关机)
+  LabApi Workstation 封装:
+    .Status                WorkstationStatus
+    .KnownUser             正在使用的玩家
+    .Stopwatch             使用计时器
+    .Interact(player)      服务端触发交互
+    .IsInRange(player)     范围判断
+  AllWorkstations         全服工作站集合(HashSet)
+  ★ 工作站状态自动流转: 玩家靠近激活 → 开机倒计时 → 可用 → 空闲超时关机
+
+================================================================================
+九、配方速查（物品系统实战）
+================================================================================
+[给VIP自定义O5钥匙卡]
+  var card = KeycardItem.CreateCustomKeycardManagement(
+      player, "VIP通行证", "SERVER ADMIN",
+      new KeycardLevels(3, 3, 3),
+      Color.yellow, Color.white, Color.black);
+  player.AddItem(card);
+
+[查玩家手里武器的配件]
+  if (player.CurrentItem is FirearmItem gun)
+      foreach (var att in gun.ActiveAttachments)
+          Logger.Info($"配件: {att.Name}");
+
+[强制装满弹匣]
+  if (player.CurrentItem is FirearmItem gun)
+      gun.StoredAmmo = gun.MaxAmmo;
+
+[限制只能带2把武器] → 通过护甲的 CategoryLimits(Firearm, 2) 自动生效
+[给玩家加糖果]     Scp330Bag.TryAddCandy(hub, CandyKindID.Red);
+[清空AHP]          hub.playerStats.GetModule<AhpStat>().ServerKillAllProcesses();
+[让玩家一枪死]     player.Damage(new CustomReasonDamageHandler("秒杀", -1f));
+================================================================================

@@ -1,0 +1,226 @@
+﻿================================================================================
+SCP:SL 核心机制详解 —— 扣血加血 / 隔离区 / 穿透判断 / 096锁定 (源码级)
+================================================================================
+整理日期: 2026-09-02 (16号文档 · 与 00-15 配套)
+编写方式: 由一人从源码中逐个提取 API 信息, 排编整理成册 (官方源码 v1.1.7 + 游戏程序集)
+本文件目的: 把"扣血怎么扣的/加血怎么加的/隔离区怎么运作/墙壁能不能穿/096怎么锁定"
+这四个游戏核心机制, 从数据结构到调用链全部讲透。
+
+[数据模块体系 StatBase] (PlayerStatsSystem, 先理解容器)
+  StatBase 抽象基类:
+    CurValue(抽象, 当前值读写) / MinValue / MaxValue / NormalizedValue
+    Hub(所属玩家) / AddAmount(amount[, cap])
+  六个官方模块(PlayerStats.DefinedModules):
+    HealthStat      血量( ServerHeal 治疗 / FullyHealed 满血判断 )
+    AhpStat         AHP虚拟护盾(见下文详解)
+    HumeShieldStat  SCP休姆盾
+    StaminaStat     体力
+    AdminFlagsStat  管理标记(GodMode/Noclip/Bypass等, 位标志)
+    —— 模块字典: hub.playerStats.GetModule<T>() / TryGetModule<T>(out m)
+  PlayerStats(总管):
+    DealDamage(handler)                处理一次伤害(入口)
+    OnThisPlayerDamaged/Died(实例事件)  本玩家受伤/死亡
+    OnAnyPlayerDamaged/Died(静态事件)  ★全服任意玩家受伤/死亡(底层事件)
+    TimeSinceDamageTick                距上次受伤的tick数
+
+  原生事件订阅示例:
+    PlayerStats.OnAnyPlayerDamaged += (hub, handler) =>
+        Logger.Info($"{hub.nicknameSync.Nick} 被打了 {handler.ServerLogsText}");
+
+================================================================================
+一、扣血机制（伤害管线全链路，源码级）
+================================================================================
+[伤害管线] PlayerStats.DealDamage(handler) → handler.ApplyDamage(hub)
+  → StandardDamageHandler.ProcessDamage(ply) → 三层扣减(顺序固定; 已校验 2026-09-28, 原文档①②写反):
+    num  = AhpStat.ServerProcessDamage(伤害)         // ① **AHP 先吃**(虚拟护盾)
+           AbsorbedAhpDamage = 伤害 - num
+    AbsorbedHumeDamage = min(HumeShieldStat值, num)  // ② **休姆盾再吃**(SCP休姆盾)
+    num2 = HumeShieldStat值 - num
+    若 num2 < 0 → HealthStat.CurValue += num2         // ③ 剩余溢出打**本体血**
+    HumeShieldStat.CurValue = num2
+    (源码 G_89226-89236 → 正确顺序是 AHP → 休姆盾 → 血量)
+  → 结果回填: TotalDamageDealt = Dealt + AbsorbedAhp + AbsorbedHume
+  ★ Damage = -1f(KillValue) = 直接斩杀(跳过三层直接归零)
+  ★ HitboxType 字段: 部位标记(命中部位影响伤害倍率)
+  ★ StartVelocity: 击退向量
+
+[DamageHandlerBase 基类]
+  ApplyDamage(hub) → HandlerOutput   唯一抽象方法(核心)
+  RagdollInspectText   死后查看尸体时的死因文本
+  DeathScreenText       死亡屏幕文本
+  ServerLogsText        服务器日志文本
+  ServerMetricsText     指标上报文本
+  CassieDeathAnnouncement  CASSIE 死亡播报
+  ProcessRagdoll(ragdoll) 尸体生成回调
+  WriteAdditionalData / ReadAdditionalData   自定义网络序列化
+
+[伤害句柄家族表]
+  StandardDamageHandler            标准三层扣减基类
+  CustomReasonDamageHandler        自定义死因(构造: 死因文本, 伤害, CASSIE播报可选)
+  FirearmDamageHandler             枪械(含部位倍率)
+  ExplosionDamageHandler           爆炸
+  WarheadDamageHandler             核弹
+  ScpDamageHandler                 SCP基础
+  Scp049DamageHandler / Scp096DamageHandler
+  RecontainmentDamageHandler       079重收容
+  MicroHidDamageHandler / JailbirdDamageHandler / DisruptorDamageHandler
+  Scp018DamageHandler / GrayCandyDamageHandler / MarshmallowDamageHandler
+  SilentDamageHandler              无声(不显示死因)
+  UniversalDamageHandler           通用(带 DeathTranslations)
+  AttackerDamageHandler            带攻击者的基类(AttackerName/AttackerHub/Footprint)
+  CustomReasonFirearmDamageHandler 自定义死因的枪械伤
+
+================================================================================
+二、加血机制（治疗 + AHP 护盾进程系统）
+================================================================================
+[直接治疗]
+  player.Heal(30f)                    LabApi 封装
+  hub.playerStats.GetModule<HealthStat>().ServerHeal(30f)   底层
+  HealthStat.FullyHealed              已满血判断(只读)
+
+[AHP 虚拟护盾进程系统] (AhpStat, 源码级)
+  默认常量: DefaultMax=75f / DefaultEfficacy=0.7f / DefaultDecay=1.2f
+  ServerAddProcess(amount, limit, decay, efficacy, sustain, persistant)  六参数
+    amount    一次性加多少 AHP
+    limit     进程上限
+    decay     每秒衰减(默认1.2)
+    efficacy  伤害抵消比例(0.7 = 70%伤害被AHP吸收, 其余30%打本体)
+    sustain   无衰减持续时间(秒)
+    persistant  是否永久(不走衰减)
+  ServerAddProcessValue(value)          给当前主进程追加AHP
+  ServerKillProcess(killcode)           按杀码杀掉某进程
+  ServerKillAllProcesses()             全部清除
+  ServerTryGetProcess(killcode, out p)  查进程
+  ServerProcessDamage(damage)           AHP 吃伤(内部)
+  ServerUpdateProcesses([removeInactive, updateCurValue])  帧更新
+  GenerateSnapshots() / FillSnapshots()  进程快照(序列化)
+
+[LabApi Player 简写]
+  player.ArtificialHealth / MaxArtificialHealth / CreateAhpProcess(...) (02文档)
+  player.MaxHealth 直写自动同步血条(官方注释确认)
+
+================================================================================
+三、隔离区机制（LCZ 净化 + 房间封锁 + 门锁隔离）
+================================================================================
+[LCZ 净化系统] DecontaminationController (LightContainmentZoneDecontamination)
+  DecontaminationStatus 枚举: None(正常) / Disabled(禁用) / Forced(强制)
+  ★ 全局开关(可写): DecontaminationController.Singleton 的
+    DecontaminationOverride(Network同步)
+  ★ LabApi 简写: Decontamination.Status = DecontaminationController.DecontaminationStatus.Disabled
+  IsDecontaminating          正在净化中(只读)
+  DecontaminationPhases[]    净化阶段表(时间线)
+  RoundStartTime             回合开始时间
+  GetServerTime              服务器时间(静态)
+  EnableElevators() / DisableElevators()    LCZ电梯开/关(净化时锁电梯)
+  ElevatorsLockedText        电梯锁定提示文本(Network同步,可写)
+  AutoDeconBroadcastEnabled  自动净化广播(配置)
+  DeconBroadcastDeconMessage / DeconBroadcastDeconMessageTime   净化广播内容/时长
+
+[房间封锁] Scp079LockdownRoomAbility (079的能力, 插件可调用)
+  OnServerLockdown(role, room) / OnServerDoorLocked(role, door)  原生事件
+  LabApi: Scp079Events.LockingDownRoom 事件(01文档)
+
+[门锁隔离] DoorLockReason.Isolation = 0x100
+  door.Lock(DoorLockReason.Isolation, true)    锁门(隔离)
+  ★ 隔离锁=0x100, 其他锁类型见 11 号文档枚举表
+
+[官方事件]
+  ServerEvents.LczDecontaminationAnnounced / Starting / Started (01文档)
+  原生: 无直接事件, 用 LabApi 包装
+
+================================================================================
+四、穿透与可见性判断机制（"能不能穿过/能不能看见"）
+================================================================================
+[穿墙许可 FpcNoclip]
+  FpcNoclip.IsPermitted(hub)          静态: 该玩家是否被允许穿墙
+  FpcNoclip.PermitPlayer(hub)         授予穿墙许可
+  FpcNoclip.UnpermitPlayer(hub)       撤销许可
+  FpcNoclip.CurSpeed = 10f            穿墙速度(静态, 可改)
+  IsActive / RecentlyActive           当前是否正在穿墙
+  ★ LabApi 简写: player.IsNoclipEnabled(读写)
+
+[SCP-106 穿门判断 Is106Passable]
+  breakableDoor.Is106Passable         可穿门(106专用, bool 可写)
+  gate.Is106Passable                  大门可穿(Gate/NonInteractableDoor 同属性)
+  ★ 106 能穿的门 = 该属性 true; 插件可改(让普通门也能被穿/不能被穿)
+
+[门的可交互判断] DoorVariant
+  AllowInteracting(hub, colliderId)   抽象方法: 该玩家此刻能否操作此门
+    → 权限+状态+锁综合判定
+  NetworkTargetState                  当前门开合(Network同步)
+  ServerChangeLock(reason, state)     服务端改锁
+  ★ LabApi: door.IsOpened(读写) / door.IsLocked(读写) / door.CanInteract(只读)
+
+[可见性系统] PlayerRoles.Visibility (核心: 谁能看见谁)
+  VisibilityController(每个角色挂一个)
+    ValidateVisibility(hub)           被该角色看到?(核心判定)
+    GetActiveFlags(observer)          观察者当前激活的隐身标志
+    IgnoredFlags                      该角色忽略的隐身标志
+  InvisibilityFlags 枚举:
+    None=0 / OutOfRange=1(超距) / Scp268=2(隐身帽) / Scp106Sinkhole=4(106潜行)
+  ★ 096的"看脸"判定就重写了 ValidateVisibility(见下节)
+  ★ LabApi 事件: PlayerEvents.ValidatedVisibility(ev.IsVisible 可改!) (01文档)
+    → 拦截可见性: 让某人"看不见"另一人
+
+[射线检测] (最底层的物理判断, 插件自定义穿透时用)
+  Physics.Raycast(origin, dir, out hit, dist, layerMask)
+  官方 LayerMask: PlayerRolesUtils.AttackMask("Default","Door","Glass")
+                   PlayerRolesUtils.LineOfSightMask("Default","Door")
+  CenterScreenRaycast.OnCenterRaycastHit / OnCenterRaycastMissed  原生事件
+
+================================================================================
+五、SCP-096 锁定机制（看脸 → 锁定 → 狂暴 全链路）
+================================================================================
+[目标追踪器 Scp096TargetsTracker] (挂在096角色上)
+  Targets                          readonly HashSet<ReferenceHub> 已锁定目标
+  Current096Targets                静态: 全服当前096目标总数
+  CanReceiveTargets                能否接收新目标(=非平息状态)
+  AddTarget(target, isLooking)     添加目标(isLooking: 是否正在看)
+  RemoveTarget(target)             移除目标
+  ClearAllTargets()                清空(死亡/换角色时自动)
+  IsObservedBy(target)            该目标是否已锁定
+  HasTarget(target)                是否有此目标
+  TargetMarker                     目标标记GameObject(096头顶的红标)
+
+[看脸检测] Scp096VisibilityController (重写 VisibilityController)
+  ValidateVisibility(target)       被看见时触发(内部调 AddTarget)
+  GetActiveFlags(observer)         观察者标志(096的脸=默认不可见,除非你直视)
+  ★ "直视判定"内部用射线+角度: 只有在视野角度内+不被墙挡才触发锁定
+
+[原生事件(可直接订阅)]
+  Scp096TargetsTracker.OnTargetAdded(hub, target)      静态
+  Scp096TargetsTracker.OnTargetRemoved(hub, target)   静态
+  tracker.OnTargetAttacked                            实例(被096攻击时)
+
+[愤怒状态机] Scp096RageState 枚举(4阶段循环):
+  Docile(温顺) → Distressed(焦虑) → Enraged(狂暴) → Calming(平息) → Docile
+  LabApi 事件: Scp096Events.ChangingState(ev.State 可改) / Enraging /
+               Enraged / Charging / Charged / TryingNotToCry / StartCrying
+  LabApi 拦截: Scp096Events.AddingTarget(取消=不被锁定!) / Attacking / Attacked
+  096角色入口: hub.roleManager.CurrentRole as Scp096Role → .StateController
+
+[096 配方速查]
+  [免疫096锁定] Scp096Events.AddingTarget += ev => { if (ev.Target.UserId==...) ev.IsAllowed=false; };
+  [清空当前所有目标] (hub.roleManager.CurrentRole as Scp096Role) 获取 StateController/Tracker → ClearAllTargets();
+  [查看当前目标] LabApi ev.Targets / 原生 tracker.Targets(HashSet)
+  [锁定时播报] Scp096Events.AddingTarget → Cassie.Message(...)
+
+================================================================================
+六、用法配方（本文四大机制实战）
+================================================================================
+[自定义斩杀] player.Damage(new CustomReasonDamageHandler("被管理员处决了", -1f));
+  // -1f = KillValue 直接死, 不走三层扣减
+[自定义死因+伤害] new CustomReasonDamageHandler("摔死了", 35f, "摔落")
+  // 三参版: 死因 / 伤害 / CASSIE播报(可选)
+[永久护盾] hub.playerStats.GetModule<AhpStat>().ServerAddProcess(75f, 75f, 0f, 1f, 0f, true);
+  // amount=75, limit=75, decay=0(不衰减), efficacy=1(100%吸收), sustain=0, persistent=true
+[禁用LCZ净化] Decontamination.Status = DecontaminationController.DecontaminationStatus.Disabled;
+[强制立即净化] Decontamination.Status = DecontaminationController.DecontaminationStatus.Forced;
+[锁电梯+自定义文本] DecontaminationController.Singleton.DisableElevators();
+  Singleton.Network_elevatorsLockedText = "区域封锁中";
+[授予穿墙] FpcNoclip.PermitPlayer(hub);   // 或 LabApi player.IsNoclipEnabled = true;
+[让门能被106穿] breakableDoor.Is106Passable = true;
+[隐藏玩家(隐身)] PlayerEvents.ValidatedVisibility += ev => { if(...) ev.IsVisible = false; };
+[096免疫锁] Scp096Events.AddingTarget += ev => ev.IsAllowed = false;
+[监听全服伤害] PlayerStats.OnAnyPlayerDamaged += (hub, handler) => { ... };
+================================================================================

@@ -1,0 +1,55 @@
+LabAcademy 进阶篇目录（中文）
+============================================================
+共 17 个专题。完整长文位于 docs/zh/advanced/，游戏内输入 `learn adv` 查看目录，
+`learn adv 1` … `learn adv 17` 查看单篇摘要。
+
+01 · RA 面板与 CommandSystem        06_RA_CommandSystem.txt
+    RA 界面逻辑、三类命令池与自定义面板扩展点。
+
+02 · 游戏本体关键系统速查            08_GameSystems.txt
+    31 个角色命名空间与关键系统地图，按功能分组。
+
+03 · 完整示例插件源码                09_ExamplePlugin.txt
+    覆盖第 1–4 章全部写法、实测可编译的完整插件。
+
+04 · 官方源码与官方示例              10_OfficialSource.txt
+    LabAPI-master 目录结构、示例清单与版本对照。
+
+05 · 架构与命名详解                  11_ArchitectureNaming.txt
+    ID 系统、命名规律、属性语义、枚举词典。
+
+06 · 自定义 UI 全攻略                12_CustomUI.txt
+    ServerSpecificSettings 四条服务端 UI 路线。
+
+07 · 显示系统全攻略                  13_DisplaySystem.txt
+    地图生成 / 广播 / 屏幕文字 / 动态挂载四大通道。
+
+08 · 全量能力清单                    14_CapabilityList.txt
+    游戏本体约 170 个原生事件全表与能力矩阵。
+
+09 · 光源·物体·人物系统              15_LightObjectCharacter.txt
+    灯光、系统名称、物体、人物刷新、装备与设置。
+
+10 · 更多机制详解                    16a_MoreMechanics.txt
+    成就、帧循环等零散但有用的机制合集。
+
+11 · 核心机制详解                    16b_CoreMechanics.txt
+    扣血加血、隔离区、穿透判断、096 锁定。
+
+12 · UI 系统 FullModSquad 实战       17a_UI_FullModSquad.txt
+    TextToy 3D 独立面板方案与四代路线取舍。
+
+13 · 物品与钥匙卡系统                17b_ItemsKeycards.txt
+    门权限位、配装、武器配件、护甲计算。
+
+14 · 物品生成规则                    20_ItemSpawnRules.txt
+    ItemSpawnpointBase 生成机制与社区插件对照。
+
+15 · UI 系统权威参考                 21_UI_Authority.txt
+    以源码行号为准的 UI 核对基准，冲突以它为准。
+
+16 · 完整性校验报告                  22_IntegrityReport.txt
+    第 1 批：对 12/13/17 三份 UI 文档逐条源码核对。
+
+17 · Harmony 补丁全攻略              23_Harmony.txt
+    0Harmony 2.2.2 补丁写法、优先级与卸载。

@@ -213,6 +213,106 @@ public sealed class LabAcademyPlugin : Plugin<LabAcademyPlugin.AcademyConfig>
         return builder.ToString();
     }
 
+    /// <summary>进阶篇对应的原始长文档文件名（学习包 docs/zh/advanced 下）。</summary>
+    internal static readonly string[] AdvancedFiles =
+    {
+        "06_RA_CommandSystem.txt",
+        "08_GameSystems.txt",
+        "09_ExamplePlugin.txt",
+        "10_OfficialSource.txt",
+        "11_ArchitectureNaming.txt",
+        "12_CustomUI.txt",
+        "13_DisplaySystem.txt",
+        "14_CapabilityList.txt",
+        "15_LightObjectCharacter.txt",
+        "16a_MoreMechanics.txt",
+        "16b_CoreMechanics.txt",
+        "17a_UI_FullModSquad.txt",
+        "17b_ItemsKeycards.txt",
+        "20_ItemSpawnRules.txt",
+        "21_UI_Authority.txt",
+        "22_IntegrityReport.txt",
+        "23_Harmony.txt"
+    };
+
+    internal static string ListAdvancedText(string language)
+    {
+        AdvancedEntry[] entries = AdvancedContent.Get(language);
+        System.Text.StringBuilder builder = new System.Text.StringBuilder();
+        builder.AppendLine("[LabAcademy] advanced / 进阶篇 (" + AcademyContent.Label(language) + ")");
+        for (int i = 0; i < entries.Length; i++)
+        {
+            builder.Append("  adv ").Append(i + 1).Append(". ").AppendLine(entries[i].Title);
+        }
+        return builder.ToString();
+    }
+
+    /// <summary>游戏内分两页展示进阶篇目录（9 + 8 条）。</summary>
+    internal static void ShowAdvancedList(Player player)
+    {
+        AcademyConfig? config = Current;
+        if (player == null || config == null)
+        {
+            return;
+        }
+        AdvancedEntry[] entries = AdvancedContent.Get(LanguageOf(player));
+        Timing.RunCoroutine(ShowAdvancedListRoutine(player, entries, config), Segment.Update);
+    }
+
+    private static IEnumerator<float> ShowAdvancedListRoutine(Player player, AdvancedEntry[] entries, AcademyConfig config)
+    {
+        for (int page = 0; page < 2; page++)
+        {
+            System.Text.StringBuilder builder = new System.Text.StringBuilder();
+            builder.Append("<size=").Append(config.UiSize).Append("><align=").Append(config.UiAlign).Append("><voffset=").Append(config.UiVOffset).Append('>');
+            builder.Append("<color=#8fd6ff>adv · ").Append(page == 0 ? "1-9" : "10-17").Append("</color>\n");
+            int start = page * 9;
+            int end = Math.Min(start + 9, entries.Length);
+            for (int i = start; i < end; i++)
+            {
+                builder.Append("<color=#ffd479>adv ").Append(i + 1).Append("</color> ").Append(Escape(entries[i].Title)).Append('\n');
+            }
+            builder.Append("</voffset></align></size>");
+            player.SendHint(builder.ToString(), config.PointsDuration);
+            if (page == 0)
+            {
+                yield return Timing.WaitForSeconds(config.PointsDuration + 0.5f);
+            }
+        }
+    }
+
+    internal static void ShowAdvanced(Player player, int index)
+    {
+        AcademyConfig? config = Current;
+        if (player == null || config == null)
+        {
+            return;
+        }
+        AdvancedEntry[] entries = AdvancedContent.Get(LanguageOf(player));
+        if (index < 0 || index >= entries.Length)
+        {
+            return;
+        }
+        AdvancedEntry entry = entries[index];
+        string text = "<size=" + config.UiSize + "><align=" + config.UiAlign + "><voffset=" + config.UiVOffset + ">"
+            + "<color=#8fd6ff>" + Escape(entry.Title) + "</color>\n\n"
+            + Escape(entry.Summary) + "\n\n"
+            + "<color=#9fb6d6>full doc: docs/zh/advanced/" + AdvancedFiles[index] + "</color>"
+            + "</voffset></align></size>";
+        player.SendHint(text, config.PointsDuration);
+    }
+
+    internal static string AdvancedText(int index, string language)
+    {
+        AdvancedEntry[] entries = AdvancedContent.Get(language);
+        if (index < 0 || index >= entries.Length)
+        {
+            return string.Empty;
+        }
+        return entries[index].Title + "\n" + entries[index].Summary
+            + "\n  doc: docs/zh/advanced/" + AdvancedFiles[index];
+    }
+
     internal static string ListText(string language)
     {
         Chapter[] chapters = AcademyContent.Get(language);

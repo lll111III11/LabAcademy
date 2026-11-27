@@ -1,0 +1,316 @@
+================================================================================
+22 文档完整性校验报告（第 1 批）
+生成: 2026-09-28
+校验方式: 逐条对照反编译源码 ——
+  LabAPI 本体 labapi-src\LabApi.decompiled.cs      (28278 行)
+  游戏本体 game-src\Assembly-CSharp.decompiled.cs (276588 行)
+证据标注: L_xxx = LabApi 行号, G_xxx = 游戏本体行号
+复核标记说明: [我方复核✓]=我亲自再检索/读源码确认过；[待复核]=仅由校验子任务给出、我尚未独立复验
+================================================================================
+
+【第 1 批覆盖】12_自定义UI全攻略 / 13_显示系统全攻略 / 17_UI系统_FullModSquad实战
+                14_全量能力清单 / 15_光源物体与人物系统 / 16_更多机制 /
+                16_核心机制 / 17_物品与钥匙卡 / 20_物品生成规则
+【尚未覆盖（第 2 批子任务仍在跑）】00/01/02/03（基础）、04/05/07/11（索引架构）、
+                06/09/10（RA 与官方示例，09 会逐行查能否编译）
+
+────────────────────────────────────────────────────────────────
+一、必须改（会导致编译失败 / 反事实结论）
+────────────────────────────────────────────────────────────────
+[1] 13_显示系统 第 56 / 79 / 179 行  ★我方复核✓
+    原文: new HintEffect[] { HintEffectPresets.FadeInAndOut(1f) }
+    实际: FadeInAndOut 的返回值**本身就是 HintEffect[]**（G_149090），再套一层数组编译不过。
+    改法: HintEffect[] fx = HintEffectPresets.FadeInAndOut(2f);   // 或
+          new HintEffect[]{ HintEffectPresets.FadeIn(1f) }        // FadeIn 返回单个对象，可套
+
+[2] 12_自定义UI全攻略 第 73-78 行  ★我方复核✓
+    原文把 SendValueUpdate 当成"运行时改值"的通用接口：
+        slider.SendValueUpdate(50f) / dropdown.SendValueUpdate(2) / twoBtn.SendValueUpdate(true)
+        / plaintext.SendValueUpdate("新文本")
+    实际: 这 4 个 SendValueUpdate 的**函数体第一句就是 `if (!IsServerOnly) return;`**
+          （G_72779 / G_72287 / G_73204 / G_72587），非 server-only 控件调用后什么都不发。
+    改法: ① 创建时传 isServerOnly:true 才可用 SendValueUpdate（值是服务端单向下发，
+          不写玩家 PlayerPrefs：G_74364；下发时不继承旧值：G_72920；客户端只对 server-only
+          接受服务端回写：G_72376/72385 等）。
+          ② 非 server-only 请改用对应 Update 系列：
+             SendSliderUpdate / SendDropdownUpdate / SendTwoButtonUpdate / SendPlaintextUpdate
+             / SendButtonUpdate / SendTextUpdate / SendClearRequest
+
+[3] 17_物品与钥匙卡 第 52 行  ★我方复核✓（L_10938 只读表达式体）
+    原文: card.Permissions = levels.Permissions
+    实际: KeycardItem.Permissions => Base.GetPermissions(null) —— **只读，无 setter**。
+    改法: 权限在 CreateCustomKeycard* 里用 KeycardLevels 一次性生成，别再赋值。
+
+[4] 17_物品与钥匙卡 第 91-95 / 218-222 行  ★我方复核✓（L_10986）
+    原文: var card = CreateCustomKeycardX(...); player.AddItem(card);
+    实际: CreateCustomCard 内部已 `return (KeycardItem)targetPlayer.AddItem(itemType);`
+          → 已自动进背包，再 AddItem 是重复添加。
+    改法: 删掉多余的 player.AddItem(card)。
+
+[5] 17_物品与钥匙卡 第 129 行
+    原文: gun.ReloaderModule.IsReloading / IsUnloading
+    实际: ReloaderModule 是 protected（L_9924），类外不可访问；公开入口是
+          FirearmItem.IsReloading / IsUnloading / IsReloadingOrUnloading（L_9629-9633）。
+    改法: 直接写 gun.IsReloading / gun.IsUnloading。
+
+[6] 17_物品与钥匙卡 第 162 行
+    原文: player.CurrentItem as BodyArmorItem → .IsWorn / .RemoveExcessOnDrop
+    实际: IsWorn 属 Scp1344Item（L_12043），别写在 BodyArmorItem 上；
+          RemoveExcessOnDrop 已标 [Obsolete("No longer usable", true)]（L_9497-9507）→ 调用即编译错误。
+    改法: 护甲改用 IsMovementModifierActive / ActualMovementSpeedMultiplier /
+          IsStaminaModifierActive / ActualStaminaUsageMultiplier。
+
+[7] 15_光源物体与人物系统 第 36 / 204 行  ★我方复核✓（OverrideLightsColor 命中、无 OverrideColor）
+    原文: r.OverrideColor = ... / LightsController.OverrideColor
+    实际: 属性名是 **OverrideLightsColor**（L_6585；Map 内部也用它 G_6012/6022/6033）。
+
+[8] 13_显示系统 第 187 行
+    原文: var tag = TextToy.Create(default, networkSpawn: false);
+    实际: L_3295 Create(Transform?,bool) 与 L_3300 Create(Vector3,Transform?,bool) 并存，
+          `default` 无目标类型 → 重载歧义（CS0121）。改法: TextToy.Create(Vector3.zero, networkSpawn: false)。
+
+[9] 20_物品生成规则 第 82 行  ★我方复核✓（G_146574 / G_146660）
+    原文: .Where(sp => sp.TryGeneratePickup(out _)) 当"此生成点有效"的过滤器
+    实际: TryGeneratePickup 有**生成副作用**（内部 ItemDistributor.ServerCreatePickup），
+          拿来过滤会凭空刷物品且重复入包。
+    改法: 只用 ItemSpawnpointBase.Instances + transform.position/区域过滤。
+
+────────────────────────────────────────────────────────────────
+二、必须改（事实/机制结论错误）
+────────────────────────────────────────────────────────────────
+[10] 16_核心机制 §一：扣减顺序写反  ★我方复核✓（G_89226-89236 实读）
+     实际顺序: **AHP → 休姆盾 → 血量**
+       num = AhpStat.ServerProcessDamage(Damage);  AbsorbedAhpDamage = Damage - num;
+       AbsorbedHumeDamage = min(HumeShield.CurValue, num);  …溢出部分再进 Health。
+
+[11] 15_光源物体 第 66 行：CombinedName 拼法  ★我方复核✓（G_13749）
+     实际: _cleanDisplayName + " (" + MyNick + ")"，不是 "DisplayName ?? MyNick"。
+
+[12] 17_UI_FullModSquad 第 17 行  ★我方复核✓（L_16038 默认 shouldClearPrevious=false）
+     原文: Broadcast 会清掉该玩家其它广播
+     实际: 默认**堆叠**，只有显式传 shouldClearPrevious:true 才 ClearBroadcasts()。
+     注：这与 12 号文档里"广播是堆叠的"说法矛盾 → 以 12 号为准。
+
+[13] 17_UI_FullModSquad 第 16 行
+     原文: 原生 SendHint 已被广播挤占
+     实际: 无源码依据。Hint 的抑制只来自 HintDisplay.SuppressedReceivers，
+          而它唯一的写入点是恢复上局物品时静默提示（G_210076/210095），与广播无关。
+     改法: 改成观感描述（两条通道视觉重叠），不要写成机制结论。
+
+[14] 17_UI_FullModSquad 第 74-77 行：CustomInfo 校验链过度断言
+     原文: 不能含 [ 和 ]（NamePrefix 写 [LV.x] 因此被拒）；不合法会 REJECTED 并刷日志
+     实际: 正则 PlayerCustomInfoRegex（G_27581）是 ^((?!\[\])[…]){0,400}$ ——
+          \p{P} 本身含 [ ]，负向前瞻只排除"[] 紧邻"，**单个 [ 或 ] 是允许的**；
+          且服务端 custominfo 命令**不校验**直接赋值（G_167063-167113），全文也没有
+          CustomInfo 的 REJECTED 日志（REJECTED 只出现在连接安全挑战日志）。
+     改法: 表述为"规则来自 NicknameSync.ValidateCustomInfo(G_13910)+Misc.AcceptedColours
+          (G_27583 24 色)；插件应主动用 Player.ValidateCustomInfo(L_14698) 预校验"。
+
+[15] 12_自定义UI 第 82-83 行：CollectionId 跨服共享的维度
+     实际: GeneratePrefsKey（G_71812-71835）：CollectionId<20 时 key 用
+          **AccountIDLastJoined**（账号维度），不是服务器 IP；范围 0-19 正确（G_71662）。
+
+[16] 15_光源物体 第 98 / 143 / 170 / 232 行
+     · BadgePreferences → 实际字段名 **UserBadgePreferences**（G_16524）
+     · ScpOverflowMaxHsMultiplier 不是常量，是运行时 1f + n*0.05f（G_95555/95621），去掉"(常量)"
+     · InventoryRoleInfo 属**游戏本体** InventorySystem（G_210133），不是 LabAPI RoleExtensions
+     · 各处 XxxToy.Create(...) 配方末尾多余的 Spawn() 应删（Create 默认 networkSpawn:true 已生成）
+
+[17] 16_更多机制 第 39 行：SpeakerToy.CurrentDuration
+     实际: = CurrentSampleCount * SampleToDuartionRate（L_3131-3135），是**当前片段总时长**；
+          已播放量看 CurrentPosition。
+     另：第 92-97 行的 LightIntensity/LightRange/… 是**游戏原生字段名**，LabApi 包装器是
+     Intensity/Range/Color/Type/Shape（L_2486-2600），两处不要混用。
+
+[18] 13_显示系统 第 68 / 96 / 149-151 行
+     · CurveHintEffect 是 abstract（G_148749），可实例化的是 AlphaCurveHintEffect / AlphaEffect / OutlineEffect
+     · InteractableToy 四事件应写明: OnInteracted / OnSearching / OnSearched / OnSearchAborted（L_2317/2337/2357/2377）
+     · SpawnableRoom : MonoBehaviour（G_144150）、RoomUtils 是静态类（G_143807），都不继承 ZoneGenerator；
+       LCZ/EZ 生成器 → AtlasZoneGenerator → ZoneGenerator（G_143459/143350/143087）
+
+────────────────────────────────────────────────────────────────
+三、建议补充（文档缺失的正确能力）
+────────────────────────────────────────────────────────────────
+[19] isServerOnly 语义专节（12 号）：不写 PlayerPrefs、不继承旧值、客户端只接受其回写。
+[20] 枚举补全（12 号）：FoldoutMode 5 成员（G_73110）、DropdownEntryType 5 成员（G_72216）、
+     ResponseMode 的**类型名**是 ServerSpecificSettingBase.UserResponseMode（G_71655）。
+[21] SSTextArea 的实时文本区底层是 SendLabelUpdate（G_73136-73139 / G_71762-71787）。
+[22] 名字前缀/称号能力（三份 UI 文档都没有）：Player.DisplayName（L_14116）、
+     Player.CustomInfo（L_14140）、Player.ValidateCustomInfo（L_14698）、Player.GetByDisplayName（L_14880）。
+[23] 12 号按键示例改用真实枚举名 ExampleId（3 成员 SpeedBoostKey/SpeedBoostToggle/HealAlly，G_73313），
+     并补 StaticUnityMethods.IsPlaying 守卫（G_73430）。
+[24] 15 号补 Parent 挂载注意：SetParent(worldPositionStays:false) 会重置局部坐标（L_1878-1885），
+     挂到 player.Camera 前需先记录再恢复。
+[25] 17_UI 第 40-41 行重复换父语句删一句；末尾注明 Position 写的是 localPosition，
+     由服务端 LateUpdate 推送 SyncVar（L_1833-1845 + G_178474）。
+[26] 17_物品：CandyKindID 改"14 项含 None / 实际糖果 13 种"（G_218303-218319）；
+     §六 ThrowableItem 没有 WeakThrowSettings/FullThrowSettings 对象，应列
+     WeakThrowStartVelocity/UpwardsFactor/StartTorque/RelativePosition（同 FullThrow，L_11568-11670），
+     ServerProcess* 是游戏侧方法；GrantCandy 归属 ReferenceHub（L_15212）。
+
+────────────────────────────────────────────────────────────────
+四、本轮"已核对无误"的部分（说明文档整体质量是高的）
+────────────────────────────────────────────────────────────────
+· 12 号：SSS 全部 8 个控件构造函数（含参数顺序/默认值/可选性）、id=null 走标签哈希、
+  SendButtonUpdate 签名、SyncLastPress、SendToPlayer/SendOnJoinFilter/GetSettingOfUser 家族、
+  6 个官方示例索引映射、RA 四路扩展点、dummies action 全链路、$DataId 注册表 —— 逐字吻合。
+· 13 号：Broadcast 4 个 RPC 与 Flags 数值、Hint/TextHint/HintParameter 家族与继承、
+  HintEffectPresets 全部成员、TextToy/AdminToy 家族与 Create 重载、Parent 同步机制、
+  地图生成（SeedSynchronizer/MapGenerationPhase 8 成员/Scp079 地图 UI）—— 全部吻合。
+· 14 号：文档列出的约 170 条原生静态事件抽样**全部命中**（197 个事件全表比对）。
+· 15 号：AdminToy 家族与基类成员、RoomLight(Controller)、PlayerInfoArea 位值、
+  UserGroup 9 字段、ServerRoles 家族、RoleSpawnFlags、RoomRoleSpawnpoint 10 参构造、
+  ISpawnpointHandler/RoleSpawnpointManager、WaveManager/WaveSpawner(TimePerPoint=15f) —— 全部吻合。
+· 16_核心：HealthStat/AhpStat/HumeShieldStat/StaminaStat/AdminFlagsStat 及
+  AhpStat 常量 75/0.7/1.2、Damage==-1 直接归零、TotalDamageDealt 公式 —— 吻合。
+· 16_更多：SpeakerToy 全部成员、StaticUnityMethods 5 成员、ReferenceHub 17 个子系统字段 —— 吻合。
+· 17_物品：DoorPermissionFlags 逐位、KeycardLevels 两种构造、四个 CreateCustomKeycard* 参数、
+  FirearmItem 全属性、MagazineModule 5 个 Server* 方法、ArmorAmmoLimit/CategoryLimitModifier、
+  Projectile 家族、Scp330 家族 —— 全部吻合；**未发现任何编造的 ItemType**。
+· 20：刷新点继承链、Instances、ItemPreset 三字段、权重算法 —— 吻合。
+
+────────────────────────────────────────────────────────────────
+五、下一步
+────────────────────────────────────────────────────────────────
+1) 按本文 [1]-[18] 逐条回改对应 txt（[1]-[17] 我已复核，可直接改；[待复核] 项改前再验）。
+2) 第 2 批子任务（00/01/02/03、04/05/07/11、06/09/10）结果回来后并入本报告。
+3) 14 号"能力矩阵"逐条存在性验证（唯一未闭环项）。
+4) 每份被改文档在文件头加一行校验戳：
+   「[已校验 2026-09-28] 对照 labapi-docs 反编译源码核对，修正见 22 号报告第 N 条」
+
+================================================================================
+六、第 2 批：00 / 01 / 02 / 03（基础四份）—— 校验结果
+================================================================================
+【P0-金1】LabAPI **会自动写默认配置**（此前结论记反了，已更正）
+  TryLoadConfig（L655-664）文件不存在 → TryCreateDefaultConfig → TrySaveConfig 直接写盘；
+  properties.yml / permissions.yml 同样自动生成。
+  真实路径 = **configs\<Server.Port>\<插件名>\config.yml**（GetConfigDirectory，L710-712），
+  不是 configs\<插件名>\；isGlobal=true 才落 configs\global\。
+  实测印证：本机 configs\7777\EXPAS\config.yml（1358B）与 configs\7777\TrainBot\config.yml（5336B）
+  都在插件首次加载那一刻生成。→ 00 号与 21 号文档、EXPAS 说明里的相关说法已同步改正。
+
+【P0-金2】内置命令只有 4 个，00 号与 03 号列的那几条都不存在
+  真实：labapi(别名 lab) / labapi permissions(p,perms) / labapi reload(r,rl) / labapi reload configs(c,cfg)
+  （L1648-1755，全库仅 4 个命令类）
+  文档里不存在的：`labapi list`、`labapi reload <插件名|all>`、`labapi reloadcommands`
+  且两处都漏掉了唯一真实的子命令 reload configs（它对**全部插件**重跑 LoadConfigs，L1710-1735）。
+
+【P0-金3】命令注册时机：实为 LoadConfigs → **RegisterCommands** → Enable（L884-886）
+  01/03 号写"Enable 时才扫描注册" → 时机错（内容对）。
+
+【P0-金4】01 号事件计数/字段错
+  · 不存在 Scp106Events.UsingSubmersion；Scp106 是 **10 个**（L19133-19151）
+    （Changing/ChangedStalkMode、Changing/ChangedVigor、Using/UsedHunterAtlas、
+      Changing/ChangedSubmersionStatus、Teleporting/TeleportedPlayer）
+  · Scp049 是 **11 个**（L18784-18804），文档写 10
+  · CommandExecutingEventArgs（L22360-22378）只有 Sender(CommandSender)/Command(**ICommand 对象**)/
+    Arguments/CommandName(string) —— **没有 Player**；拦截拦截示例要用 ev.Sender / ev.CommandName
+  · WaveTeamSelectingEventArgs（L22827-22836）只有 Wave + IsAllowed，**没有 NextTeam**
+
+【P1】02 号
+  · Player.GiveCandy(CandyKindID candy, ItemAddReason reason) —— reason **无默认值**，单参编译不过（L15210）
+  · Room.Get 是 Get(RoomIdentifier)（L7193），文档写 Room.Get(RoomName.xxx) 不成立；按名取房用 GetRoomAtPosition
+  · 漏了 Player.Get(NetworkIdentity)（L14774）；Room 漏 AllLightControllers(L7102)/
+    GetClosestLightController(L7310)/TryGetRoomAtPosition(L7226)
+
+【P1】00 号
+  · AudioTransmitter.Play(float[] samples, bool queue, bool loop) —— 两个 bool **无默认值**（L17145）
+  · DIAG：DLL 体积/版本、LoadPriority 数值、Logger 方法、configs 路径、permissions.yml 均核对无误
+
+【P2】03 号
+  · CommandSender 子类至少 4 个：ServerConsoleSender(G23781)/PlayerCommandSender(G78770)/
+    QueryCommandSender(G81041)/ConsoleCommandSender(G151824)
+  · ICommandSender 只有 LogName（+Respond）；.Nickname 在抽象类 CommandSender(G21470) 上，
+    对 ICommandSender 变量调 .Nickname 编译不过
+  · **漏了 client 命令的前缀剥离链路**：客户端 `GameCore.Console.TypeCommand` 里
+    `if (cmd.StartsWith('.') && cmd.Length > 1) 发 Substring(1)`（G151496-151519）→ "." 是本地剥掉的，
+    插件命令名不能带点；服务端 ProcessGameConsoleQuery 直接 `array[0]` 交给 DotCommandHandler（G78615-78625）
+  · 重复注册的真实行为：`TryRegisterCommand` 对**同名**静默跳过（return true，L537-540）；
+    只有别名冲突才会抛异常并打 ERROR（你日志里 TrainBot 的 leveltrain 报错就是这一类）
+
+【已核对无误（00-03 整体质量高）】
+  · 00：Plugin 抽象成员 Enable()/Disable() 无参返回 void、Config/ConfigFileName/SaveConfig、
+    LoadPriority 五档、插件/配置/权限目录、Logger 五方法 —— 逐字吻合
+  · 01：**377** 个事件总数与各分组计数全部吻合；RoundRestarted 确为无参且不存在 RestartingRound；
+    CustomHandlersManager 反射注册 + CheckEvent 的 IsOverride 判断、事件委托与 ICancellableEvent/
+    IPlayerEvent 定义 —— 逐字吻合
+  · 02：Player/Round/Server/Map/Warhead 大家族抽样**几乎全部命中**（含 BanDetails、
+    Server.RemoteAdminCommandHandler/ClientCommandHandler/GameConsoleCommandHandler、
+    Warhead 全套、Pickup.Create 4 重载、Cassie.Message 未过时等）
+  · 03：ICommand/IUsageProvider/CommandHandlerAttribute 与真实 CommandSystem.Core.dll 反射结果
+    逐字一致；三个命令池映射（含 ClientCommandHandler → QueryProcessor.DotCommandHandler，G78406）正确；
+    父子命令模板与 LabAPI 自身 ReloadParentCommand 写法一致
+
+================================================================================
+八、第 3 批：06 / 09 / 10 —— 校验结果
+================================================================================
+【重要好消息】09_完整示例插件源码.txt —— **未发现任何会导致编译失败的问题，建议原样保留**
+  逐符号核对通过（含：ItemType/PlayerPermissions 都在**全局命名空间**，所以缺 using 也不报错；
+  LabEventHandler<T> 委托可直接 +=；ServerEvents.RoundStarted 确为无参；
+  CommandExecutingEventArgs.Arguments 是 ArraySegment<string>（.Count 可用）；
+  sender.CheckPermission(PlayerPermissions.X) 是 Assembly-CSharp 的扩展方法 L27705；
+  player.SendHitMarker(float=1f) 存在 L15285）。旁证：verify\ApiCheck\ApiCheck.dll 的元数据字符串
+  与源码逐条对应 → 支持"该示例实测编译通过"。仅 CS8600 可空警告级瑕疵（开 TreatWarningsAsErrors 才会失败）。
+
+【P0-06】06 号 §三 的两个「自定义 RA 窗口」示例**照抄无法编译**（唯一这类问题）
+  · `e.Arguments` → **不存在**，实际成员是 `SelectedIdentifiers`（L_26645）
+  · `e.Builder` → **不存在**，实际是 `InfoBuilder`（L_26649）
+  · `ev.TrySetClipboardText(0, ...)` → **该方法完全不存在**；插件写剪贴板用
+    `string SetClipboardText(string linkText, string clipboardText, byte id)`（L_26655，返回 <link=CP_ID>…</link>）
+  · `e.TryGetClipboardText(id, out s)` 语义写反：它是**游戏侧读回**插件写入的值（L_26673），不是插件写入口
+  正确写法：ev.InfoBuilder.AppendLine(...) + ev.SetClipboardText("<color=green>复制</color>", id.ToString(), 0)
+
+【P0-06】§一 DataId 回包机制
+  · 源码用 **TryGetValue**（G_78195-78198）→ 未知 DataId **静默忽略**、不抛异常；且至少需 2 个 token
+  · 回复前缀是 `array2[0].ToUpperInvariant() + "#" + response`（G_78208）→ **命令名会被转大写**
+  · DataId 表要补客户端专用通道 **2=RaPlayerQR**（G_79660）、**6=RaClipboard**（G_78965）
+    （这两个不在 ServerCommunication 字典里）；0/1/3/5/7/8/9 与源码逐条一致 ✓
+
+【P0-06】§二 排版错误：`<color={RA_ClassColor}}>` 多了一个 `}` → 实际 `"<color={RA_ClassColor}>"`（G_79570）
+
+【P0-06】§八 命令统计数字错
+  实测 `LoadGeneratedCommands`：**RA = 123** 个命令类（G_165046-165393）、**控制台 = 44** 个（G_164984-165029）；
+  文档写 81 / 23。清单细节：`softrrestart` 是错拼（实际 `softrestart`）；`forceroundtime`、`lockdowndoor`
+  未出现在 RA 注册表；漏了 `disarm`/`gift`/`path`/`value`/`reload`/`open`/`pocketdimensiondebug`/`sssexample` 等。
+
+【P1-06】其他
+  · `GameplayData` 是**属性**（get/set 且置 _gdDirty，G_78410），只有 `OverridePasswordEnabled` 是 [SyncVar] 字段
+  · `QueryProcessor.ProcessGameConsoleQuery` 是 **internal**（G_78615），非公开 API
+  · `CommandHandlerAttribute` 还有构造函数 `(Type type)`
+  · 命名空间：CommandSender/ServerConsoleSender 在全局命名空间、PlayerCommandSender 在 RemoteAdmin、
+    QueryCommandSender 在 Query
+  · `PlayerSorting` 是 `RaPlayerList` 的**嵌套枚举**；`PlayerRequestingRaPlayerListEventArgs` 还有
+    ViewHiddenGlobalBadges / ListBuilder 可改；§三 单/多玩家分支还受 HasUserIdPerms 控制
+
+【P0-10】10 号自相矛盾：§三 说 LogAll override **359** 个、§五 又说全部 **377** 个
+  实测：CustomEventsHandler 有 **377** 个 public virtual void On*（L_20034-21545），
+  四个 Handlers 共 **377** 个 static event（L_17360-20030）→ **377 正确，359 无依据**。
+
+【P1-10】无法本地核对、应加"来源标注"的条目
+  · §一 1) "604/604 文件带 XML 注释"（反编译产物不含注释）
+  · §一 2) PreAuthenticating/PreAuthenticated "独立线程 + 禁调 Unity API"（事件存在 L_17458/17460，
+    但该限制的官方原话本地无从核对 → 建议标注"来源：官方仓库 XML 注释"，并保留警示）
+  · §一 3) SourceGenerators "3 个生成器"、§一 4) 事件类 #region 分组、§二 README/EVENTGUIDELINES 引文、
+    §四 LabAPI-master 目录结构（661 文件 / CommandsPlugin2 等）→ 均属官方仓库内容，本地不可核对
+
+【已核对无误（06/10 大部分正确）】
+  · 06：DataId 0/1/3/5/7/8/9 字典、PlayerSorting 四值、$0 三参数、两种 CheckPermissions、
+    徽章 [💻]/[联邦盾]/[扳手]/[盾牌] 与行内 [👁]/[🔇]/[👓]、两段事件链成员全可写、
+    三分支事件名、[REDACTED]+ServerLogs+PlayerSensitiveDataAccess、GameplayData 控 HP/AHP、
+    CommandProcessor 签名、ProcessAdminChat 全链路、CommandSystem.Core 全部接口、CommandSender 全员、
+    **PlayerPermissions 32 项名称与位值 100% 正确**、QueryProcessor/DotCommandHandler/TryGetSender
+  · 09：见上（无编译错误）
+  · 10：HelloWorld（RequiredApiVersion=new Version(CompiledVersion)）、ChangeMaxHpCommand、
+    CommandsOverviewPlugin 的 RegisterCommands/UnregisterCommands、MeleeCommand.SendHitMarker、
+    "RA 权限检查用 CheckPermission(PlayerPermissions.X) 与 HasPermission("x.y") 并存" 均正确
+
+================================================================================
+九、进度（更新）
+================================================================================
+第 1 批（12/13/17-UI + 14/15/16/16核心/17物品/20）: 完成 ✅
+第 2 批（00/01/02/03）: 完成 ✅
+第 3 批（06/09/10）: 完成 ✅（本节）
+第 4 批（04/05/07/11 索引与架构，抽样）: 进行中 ⏳
+待办: ① 按 [1]-[18] + 第2批P0 + 本批 P0 逐条回改 txt ② 14 号能力矩阵存在性验证
+      ③ 每份改过的文档加校验戳 ④ 10 号"无法核对项"统一加来源标注
+================================================================================

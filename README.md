@@ -22,6 +22,8 @@ with TXT / Markdown docs and AI-narrated videos in all three languages.
 | --- | --- |
 | `learn` | 列出 4 章目录 |
 | `learn 1` … `learn 4` | 打开对应章节（游戏内 3 页 hint，控制台输出全文） |
+| `learn adv` | 进阶篇目录（17 个专题，游戏内分 2 页） |
+| `learn adv 1` … `learn adv 17` | 查看单篇摘要 |
 | `learn lang zh\|en\|ru` | 切换自己的语言 |
 
 三个入口：客户端 `~` 控制台 / 服务器控制台 / RA 面板。
@@ -32,6 +34,17 @@ with TXT / Markdown docs and AI-narrated videos in all three languages.
 2. **事件系统**（门铃）：三种写法、-ing / -ed、可取消事件
 3. **核心 API**（四个遥控器）：Player / Round / Server / Map
 4. **命令系统**（对讲机三频道）：ICommand、ParentCommand 子命令
+
+## 进阶篇 / Advanced（17 专题）
+
+docs/zh/advanced/ 下收录 17 篇长文，游戏内 `learn adv` 查看目录：
+
+RA 面板与 CommandSystem、游戏本体关键系统、完整示例插件、官方源码与示例、
+架构与命名、自定义 UI、显示系统、全量能力清单、光源/物体/人物、更多机制、
+核心机制、UI in FullModSquad、物品与钥匙卡、物品生成规则、UI 权威参考、
+完整性校验报告、Harmony 补丁全攻略。
+
+英文 / 俄文提供 `advanced-index.txt` 目录与一句话摘要。
 
 ## 学习包 / Package
 

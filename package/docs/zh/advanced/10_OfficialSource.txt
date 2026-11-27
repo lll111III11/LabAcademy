@@ -1,0 +1,164 @@
+﻿================================================================================
+SCP:SL LabAPI 官方源码与官方示例（LabAPI-master 仓库挖掘整理）
+================================================================================
+整理日期: 2026-09-01
+来源: 官方开源仓库 github.com/northwood-studios/LabAPI 的 master 分支
+获取方式: 官方 GitHub 仓库下载源码包解压(文件夹名通常为 LabAPI-master), 约 661 文件 1.6MB
+版本验证: LabApi.csproj 标注 Version 1.1.7 / net48 / LangVersion 12.0 —— 与服务器
+LabApi.dll v1.1.7.0 完全一致, 与本合集 00-09 的文档 1:1 对应。
+公开状态: LabAPI 为官方开源项目(源码与示例公开), 本文档可自由分发。
+
+================================================================================
+一、直接读官方源码的独有价值（为什么这份源码极其珍贵）
+================================================================================
+1) XML 注释: 604/604 全部框架源文件带官方 /// 注释 —— 编译产物里完全不可见!
+     每个事件都有官方 "Gets called when..." 说明, 每个类都有用途注释。
+
+2) 致命线程警告（极易被忽视的关键信息）:
+     PlayerPreAuthenticating / PlayerPreAuthenticated 事件在【独立线程】触发!
+     官方原文: "Gets called on a separate thread when the player is pre-authenticating.
+                DO NOT call Unity APIs in handlers of this event;
+                doing so may cause the server to crash."
+     → 在这两个事件的处理器里绝不能碰 Unity API(Player.SendXxx/位移/Map等), 否则崩服!
+     处理思路: 只改纯数据, 或把操作排队到主线程再执行。
+
+  3) 源码生成器(LabApi.SourceGenerators, 3 个生成器):
+     - EventSourceGenerator           → 为 partial 事件类生成 OnXxx() 调用方法
+(编译产物里那排 OnJoined/OnLeft 就是它生成的)
+     - InitializeWrapperSourceGenerator → 生成包装类初始化调用
+(编译产物里的 Generators\InitializeWrapper.cs)
+这解释了编译产物结构的两个"谜团"。
+
+  4) 事件类官方分组(#region): Connection & VC / Moderation / ... 按业务分区,
+     可当作官方视角的"事件检索目录"。
+
+================================================================================
+二、官方 README / EVENTGUIDELINES 要点
+================================================================================
+[README.md]
+  - LabAPI = SCP:SL 官方服务端插件框架(Northwood 出品)
+  - 官方文档: github.com/northwood-studios/LabAPI/wiki
+  - 官方插件市场: plugins.scpslgame.com
+  - 专用服务器自带 LabAPI.dll, 无需单独安装; 新版本发布可能早于服务器更新,
+    手动更新就替换 %服务器%\SCPSL_Data\Managed\LabAPI.dll
+[EVENTGUIDELINES.md —— 官方事件设计哲学]
+  - 命名: Xxx-ing = 发生前、可修改、可取消(IsAllowed); Xxx-ed = 已发生、不可取消
+  - 取消语义: 事件被取消后游戏【不做任何状态变更】—— 不进冷却、门不播动画、
+    不发 hitmarker(想给玩家反馈需要自己手动发)
+  - 调用顺序: 按插件加载优先级(Priority)依次调用
+  - 异常隔离: 单个插件处理器抛异常, 不影响其他插件继续接收同一事件
+  - 设计原则: 事件与包装类配套(Player 事件必然伴随 Player 包装类)
+
+================================================================================
+三、官方示例插件(LabApi.Examples) —— 官方钦定写法
+================================================================================
+[HelloWorld / Custom 模式 —— 官方推荐的最小写法]
+  HelloWorldPlugin.cs:
+    internal class HelloWorldPlugin : Plugin
+    {
+        public override string Name => "Hello World";
+        public override Version RequiredApiVersion { get; } = new Version(LabApiProperties.CompiledVersion);
+        public MyCustomEventsHandler Events { get; } = new();
+
+        public override void Enable()  => CustomHandlersManager.RegisterEventsHandler(Events);
+        public override void Disable() => CustomHandlersManager.UnregisterEventsHandler(Events);
+    }
+  MyCustomEventsHandler.cs:
+    public class MyCustomEventsHandler : CustomEventsHandler
+    {
+        public override void OnPlayerJoined(PlayerJoinedEventArgs ev)
+        {
+            Logger.Info($"Player {ev.Player.DisplayName} joined the server!");
+            ev.Player.SendBroadcast("Hello! Thanks for joining!", 10);
+        }
+    }
+  官方细节: RequiredApiVersion 用 new Version(LabApiProperties.CompiledVersion);
+            handler 做成属性, Enable/Disable 对称注册注销。
+            (另有 Legacy 模式示例: 直接 PlayerEvents.Joined += 委托)
+
+[ChangeMaxHpCommand —— RA 命令官方写法]
+    [CommandHandler(typeof(RemoteAdminCommandHandler))]
+    public class ChangeMaxHpCommand : ICommand
+    {
+        public string Command => "changemaxhp";
+        public string[] Aliases => ["maxhp", "hpmax"];      // C#12 集合表达式写法
+        public bool Execute(ArraySegment<string> arguments, ICommandSender sender, out string response)
+        {
+            if (!sender.CheckPermission(PlayerPermissions.PlayersManagement))  // ★官方权限检查
+            { response = "You don't have enough permission to run this command"; return false; }
+            ... Player.Get(id) ... player.MaxHealth = maxhp;
+            response = $"Changed max HP of player {player.Nickname} to {player.MaxHealth:0.00}";
+            return true;
+        }
+    }
+  官方注释彩蛋: "as part of LabAPI - you can now set player's max HP and it will be
+    synced with health bar on the client" ← 直接写 MaxHealth 会自动同步客户端血条!
+  权限检查两种都可用:
+    sender.CheckPermission(PlayerPermissions.XXX)  游戏原生 RA 权限位(官方示例用法)
+    sender.HasPermission("插件.权限")               LabApi 字符串权限(见 00 文档)
+
+[MeleeCommand —— 客户端 .melee 点命令官方写法]
+    [CommandHandler(typeof(ClientCommandHandler))]    // 客户端点命令池
+    public class MeleeCommand : ICommand
+    {
+        public string Command => "melee";   // 官方警告: 命令名不要带点(.), 游戏自己处理
+        ...
+        // 找 5 米内最近玩家 → 按手持物品类别定倍率(钥匙卡0.1/枪1.3/弹药0) →
+        toHit.Damage(new CustomReasonDamageHandler("Punched to death", UnityEngine.Random.Range(0.5f,1.5f)*multiplier));
+        player.SendHitMarker(0.5f);  // ★官方注释: Damage 本身不发 hitmark, 要自己发!
+    }
+  官方细节: Player.Get(sender) 从命令发送者拿玩家; 官方还提到可配合 SSKeybindSetting
+            做按键绑定, 并提醒加冷却(官方示例故意没加)。
+
+[CommandsOverviewPlugin —— 命令注册机制官方原话]
+  "Every command must have the CommandHandler attribute with type specified,
+   otherwise it won't be automatically registered.
+   All commands are automatically registered when the plugin is loaded so
+   you don't need to run any method.
+   However, if you wish to unregister and register commands at runtime,
+   you can use CommandLoader.RegisterCommands(Plugin) and
+   CommandLoader.UnregisterCommands(Plugin)"
+  官方 Singleton 模式: public static CommandsOverviewPlugin Singleton { get; private set; }
+   在 Enable() 里 Singleton = this; ← 多插件共享状态的官方姿势。
+
+[LogAll —— 全事件官方参考实现]
+  MyCustomEventsHandler 一口气 override 了 377 个事件 —— 官方的"事件全集"样例。
+  [已校验 2026-09-28 更正: 原文写 359, 且本文档 §五 又说 377(自相矛盾)。实测
+   CustomEventsHandler 有 377 个 public virtual void On* 方法(L_20034-21545),
+   四个 Handlers 共 377 个 public static event(L_17360-20030) → **377 为准**]
+  想知道某事件参数怎么用, 直接翻:
+  LabApi.Examples\LogAll\LogPlugin\MyCustomEventsHandler.cs 的对应 override。
+  该插件本身也是"事件记录仪"的现成模板(谁加入/谁死亡/开什么门全记日志)。
+
+================================================================================
+四、官方源码目录速查（以源码包根目录为基准）
+================================================================================
+  LabAPI-master\  (源码包根目录)
+    LabApi\                          框架主源码(604个.cs, 全带XML注释)
+      Events\Handlers\*.EventHandlers.cs    15个事件类定义(#region业务分组)
+      Events\Arguments\...                   事件参数类
+      Features\                              包装类/权限/音频/存储
+      Loader\                                插件加载/配置/YAML/命令
+    LabApi.Examples\                 官方示例插件
+      HelloWorld\(Custom + Legacy 两种模式)
+      Commands\(CommandsPlugin + CommandsPlugin2: RA命令/客户端.命令/父命令/权限)
+      LogAll\(377事件全记录参考实现)
+    LabApi.SourceGenerators\         编译期代码生成器(3个)
+    README.md  EVENTGUIDELINES.md  LabApi.sln
+
+================================================================================
+五、对本合集既有文档的勘误与补强（与 00-09 对照）
+================================================================================
+  1) 00 文档"最小插件模板"补强: 官方把 RequiredApiVersion 写成
+     new Version(LabApiProperties.CompiledVersion); 事件多时推荐 CustomHandlersManager
+     属性化写法(见上文 HelloWorld)。
+  2) 03 文档"命令系统"补强: RA 命令权限检查官方用
+     sender.CheckPermission(PlayerPermissions.XXX)(游戏原生位标志);
+     LabApi 的 HasPermission("x.y") 字符串权限两种都有效, 按需选。
+  3) 01 文档"事件系统"补强: PreAuthenticating/PreAuthenticated 两个事件
+     ★独立线程、禁 Unity API★ —— 全部 377 个事件里只有这两个有此限制。
+  4) 02 文档"Player"补强: MaxHealth 直写即自动同步客户端血条(官方注释确认);
+     Damage() 不会自动发 hitmarker, 需要 player.SendHitMarker(size) 手动发。
+5) 文档中所有 OnXxx() 调用方法与 Generators\InitializeWrapper.cs
+     均为编译期生成产物, 属正常结构非"神秘代码"。
+================================================================================

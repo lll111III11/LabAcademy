@@ -1,0 +1,290 @@
+﻿================================================================================
+SCP:SL RA面板(RemoteAdmin)与 CommandSystem 详解
+================================================================================
+素材: 游戏程序集 Assembly-CSharp + 官方 CommandSystem.Core 源码
+源码: 游戏程序集代码 (RemoteAdmin 命名空间) + CommandSystem.Core 官方源码
+日期: 2026-09-01
+
+先回答核心问题: RA 面板的"UI"在哪?
+  RA 界面的视觉布局是 Unity 场景资源(不在 DLL 里), 但驱动它的全部逻辑代码都拆出来了:
+  RemoteAdmin 命名空间(服务端处理) + RemoteAdminUIController/SubmenuSelector 等客户端逻辑。
+  插件能介入的所有环节(列表内容/玩家信息/自定义面板/命令)全部在下面文档里。
+
+================================================================================
+一、RA 面板数据流总览（重要！）
+================================================================================
+玩家打开 RA → 客户端发字符串请求 → 服务器 QueryProcessor 收到 → CommandProcessor.ProcessQuery:
+
+  1) 请求以 "$" 开头 → "$<DataId> <参数...>" 面板数据请求
+     → CommunicationProcessor.ServerCommunication[DataId].ReceiveData(sender, 参数)
+     → 各面板处理器(RaPlayerList/RaPlayer/...) 组装文本 → sender.RaReply(...) 回给客户端显示
+
+  2) 普通文本 → RA 命令
+     → RemoteAdminCommandHandler.TryGetCommand(首词) → ICommand.Execute(...)
+     → sender.RaReply("命令名#结果", success, logToConsole, "")
+
+  3) 以 "~" 开头(游戏内 ~ 键) → 玩家游戏控制台 → GameConsoleTransmission → QueryProcessor
+  (聊天类插件就是从这条链拦截的)
+
+【CommunicationProcessor.DataId 注册表】(RemoteAdmin.Communication)
+  0  RaPlayerList    玩家列表(左侧名单)
+  1  RaPlayer        玩家详情信息面板(点玩家后显示)
+  3  RaPlayerAuth    玩家验证/日志
+  5  RaGlobalBan     全局封禁显示
+  7  RaServerStatus  服务器状态(在线人数等)
+  8  RaTeamStatus    队伍状态面板
+  9  RaDummyActions  假人(Dummy)操作按钮组
+  (插件想扩展面板: 走 LabApi 的 PlayerEvents.RequestedCustomRaInfo / RaPlayerListAddingPlayer
+   等事件, 或自己实现 IServerCommunication + IClientCommunication 后注册——详见下文)
+
+================================================================================
+二、RA 玩家列表 (RaPlayerList, DataId=0)
+================================================================================
+客户端请求格式: "$0 <是否精简1/0> <排序0-3> <是否倒序1/0>"
+排序枚举 PlayerSorting: Ids=0, Alphabetical=1(按显示名), Class=2, Team=3
+
+服务端构建流程(源码逻辑):
+  1. CommandProcessor.CheckPermissions(sender, ViewHiddenBadges / ViewHiddenGlobalBadges)
+  2. 触发 LabApi 事件 PlayerRequestingRaPlayerList
+     → e.IsAllowed / e.IsDescending / e.Sorting / e.ViewHiddenLocalBadges 可改
+  3. 遍历排序后的 ReferenceHub.AllHubs(跳过 DedicatedServer / Unverified):
+     前缀徽章(按权限/身份显示):
+       [💻] 假人  /  [联邦盾] RA全局权限(RaEverywhere)  /  [扳手] NW员工
+       / [盾牌] 普通RA  / 空(无权限)
+     行内徽章: [👁] 监察Overwatch  [🔇] 已禁言  [👓] 隐藏观战
+     正文: <color={RA_ClassColor}>({玩家ID}) {昵称}</color>   [已校验 2026-09-28: 源码 G_79570 string.Format("<color={RA_ClassColor}>({0}) {1}</color>"), 原文档多了一个花括号]
+     ★ 每个玩家触发 LabApi 事件 RaPlayerListAddingPlayer
+        → e.Prefix / e.Body / e.InOverwatch / e.IsMuted / e.IsAllowed 全部可改
+        → 这就是"改玩家列表显示"的官方入口!
+     加入后触发 RaPlayerListAddedPlayer(e StringBuilder)
+  4. 触发 RequestedRaPlayerList → sender.RaReply("$0 <全部内容>")
+
+【插件改玩家列表示例】
+  PlayerEvents.RaPlayerListAddingPlayer += ev =>
+  {
+      ev.Body = ev.Body.Replace("</color>", " ★VIP</color>");   // 加标记
+      if (ev.Player?.UserId == "76561198xxx@steam") ev.IsAllowed = false; // 隐藏某人
+  };
+
+================================================================================
+三、RA 玩家详情面板 (RaPlayer, DataId=1)
+================================================================================
+客户端请求: "$1 <完整1/0> <玩家ID或名字>"
+三个分支:
+  A. 没匹配到玩家 → 触发 LabApi 事件 RequestedCustomRaInfo
+     ★ 这是插件自定义 RA 信息窗口的官方入口!
+     [已校验 2026-09-28] 真实成员(源码 L26645/L26649/L26655/L26673):
+       e.SelectedIdentifiers   查询参数(玩家ID/昵称等)   ← 没有 e.Arguments(原名在事件里叫 SelectedIdentifiers)
+       e.InfoBuilder           面板正文, AppendLine/Append 往里写  ← 没有 e.Builder
+       e.SetClipboardText(string linkText, string clipboardText, byte id)
+                               插件**写**复制按钮用这个, 返回 "<link=CP_id>linkText</link>",
+                               id: 0=ID / 1=IP / 2=UserId
+       e.TryGetClipboardText(byte id, out string text)
+                               是**游戏侧读回**插件写进去的值(供 RaClipboard.Send 消费), 不是写入口
+  B. 匹配多个玩家 → RequestingRaPlayersInfo(可取消/可改敏感权限) → 批量信息+剪贴板
+  C. 匹配单个玩家 → RequestingRaPlayerInfo → 详细面板
+
+单玩家面板字段(源码原文结构):
+  Nickname / Player ID [复制按钮CP_ID] / IP Address [CP_IP, 需 PlayerSensitiveDataAccess
+  权限, 无权限显示[REDACTED], 且写入服务器日志] / User ID [CP_USERID] / Salted User ID
+  / Server role(带颜色) / Hidden role(需 ViewHiddenBadges)
+  / Studio Status(NW员工身份) / MUTE STATUS(禁言标志)
+  / Active flag(s): [GOD MODE] [NOCLIP ENABLED/UNLOCKED] [DO NOT TRACK] [BYPASS MODE]
+    [RA AUTHENTICATED] [OVERWATCH MODE]
+  / Class: 角色名 [HP:] [AHP:] [HS:](需 GameplayData 权限) / Position 精确坐标
+  最后 RaPlayerQR.Send(...) 生成二维码 + RaClipboard.Send 三个复制通道
+
+【插件自定义 RA 窗口示例】   [已校验 2026-09-28 修正: 原示例用的 e.Arguments/e.Builder/TrySetClipboardText 都不存在, 照抄编译不过]
+  PlayerEvents.RequestedCustomRaInfo += ev =>
+  {
+      if (ev.SelectedIdentifiers.FirstOrDefault() != "我的面板") return;
+      ev.InfoBuilder.AppendLine("<color=red>=== 我的服务器信息 ===</color>");
+      ev.InfoBuilder.AppendLine($"在线: {Player.Count}/{Server.MaxPlayers}");
+      // 复制按钮: SetClipboardText 返回 <link=CP_id>...</link>, 要自己塞进正文
+      string copyLink = ev.SetClipboardText("<color=green>复制我的ID</color>",
+                                            Player.List.First().PlayerId.ToString(), 0);
+      ev.InfoBuilder.AppendLine(copyLink);
+  };
+
+================================================================================
+四、RA 命令处理 (RemoteAdmin.CommandProcessor)
+================================================================================
+  public static class CommandProcessor
+  {
+      public static readonly RemoteAdminCommandHandler RemoteAdminCommandHandler;
+      internal static string ProcessQuery(string q, CommandSender sender); // RA总入口
+      internal static void ProcessAdminChat(string q, CommandSender sender); // 管理员频道
+      internal static bool CheckPermissions(CommandSender sender, PlayerPermissions perm);
+  }
+流程: 取首词 → TryGetCommand → 触发 LabApi ServerEvents.CommandExecuting
+  (e.IsAllowed 可拦截! e.Command/e.Arguments/e.Sender 可改) → command.Execute()
+  → 触发 CommandExecuted(e.Response 可改!) → RaReply("命令名#结果")
+异常也会走 CommandExecuted(successful:false)。未知命令回 "SYSTEM#Unknown command!"
+
+管理员频道(ProcessAdminChat):
+  消息限2000字符, 触发 LabApi SendingAdminChat(可取消) → 通过 EncryptedChannel
+  (加密频道 AdminChat) 发给所有 serverRoles.AdminChatPerms 的 hub → SentAdminChat
+
+================================================================================
+五、CommandSystem.Core.dll —— 命令系统完整接口（全部源码）
+================================================================================
+★ 注意: ICommand/ParentCommand/CommandHandler 不在 Assembly-CSharp.dll 里,
+  而在独立官方程序集 CommandSystem.Core.dll (8KB)。写命令插件要引用它。
+
+public interface ICommand
+{
+    string Command { get; }        // 命令名
+    string[] Aliases { get; }      // 别名(可空数组)
+    string Description { get; }    // 描述(help 显示)
+    bool Execute(ArraySegment<string> arguments, ICommandSender sender, out string response);
+}
+
+public interface ICommandSender
+{
+    string LogName { get; }
+    void Respond(string message, bool success = true);
+}
+
+public interface ICommandHandler
+{
+    IEnumerable<ICommand> AllCommands { get; }
+    bool TryGetCommand(string query, out ICommand command);
+    void RegisterCommand(ICommand command);
+    void UnregisterCommand(ICommand command);
+    void ClearCommands();
+    void LoadGeneratedCommands();
+}
+
+public abstract class CommandHandler : ICommandHandler   // 命令容器基类
+{
+    // 内部两个字典: 命令名→ICommand, 别名→命令名 (忽略大小写)
+    // RegisterCommand 空命令名抛异常; 别名自动映射
+}
+
+[AttributeUsage(AttributeTargets.Class, AllowMultiple = true)]
+public class CommandHandlerAttribute : Attribute { }   // 挂到哪个命令池
+
+public interface IUsageProvider { string[] Usage { get; } }  // 命令用法提示
+public interface IHiddenCommand { }                        // 不显示在帮助里
+public interface IHelpProvider { string GetHelp(ArraySegment<string> args); }
+
+public abstract class ParentCommand : CommandHandler, ICommand
+{
+    // 子命令路由: Execute 首参数匹配子命令则转发, 否则调 ExecuteParent
+    public bool Execute(...) { ... TryGetCommand(args[0], out cmd) → cmd.Execute(剩余参数) ... }
+    protected abstract bool ExecuteParent(ArraySegment<string> args, ICommandSender sender,
+                                          out string response);
+}
+
+// 三个内置命令池(在 Assembly-CSharp 里):
+CommandSystem.RemoteAdminCommandHandler   // RA 面板命令(也含服务器控制台共享命令)
+CommandSystem.GameConsoleCommandHandler   // 服务器控制台
+CommandSystem.ClientCommandHandler        // 玩家客户端 ~ 控制台(QueryProcessor.DotCommandHandler)
+// 游戏本体还有扩展方法: arguments.At(i) / .Skip(n) / .Segment(...) 等(Assembly-CSharp)
+
+DisplayCommandUsage 扩展: Usage 里的占位符会替换显示:
+  %player%→PlayerIDs/PlayerNames  %role%→Role Name  %door%→Door Name  %item%→Item ID
+
+================================================================================
+六、CommandSender 继承体系（发命令的都是谁）
+================================================================================
+CommandSender(抽象, 实现 IOutput+ICommandSender):
+  abstract string SenderId / Nickname
+  abstract ulong Permissions    // PlayerPermissions 位标志
+  abstract byte KickPower / bool FullPermissions
+  virtual string LogName
+  abstract void RaReply(string text, bool success, bool logToConsole, string overrideDisplay);
+  abstract void Print(string text);          // 控制台输出
+  virtual void Respond(string message, bool success = true);
+
+子类:
+  PlayerCommandSender     玩家(.ReferenceHub 可拿原始对象, sender.Permissions=其RA权限)
+  ServerConsoleSender    服务器控制台(FullPermissions=true, 任何权限检查直接通过)
+  QueryCommandSender      Query 会话
+(RA 回复文本支持 <color=xx></color> 富文本, "命令名#内容" 前缀决定 RA 显示归属)
+
+================================================================================
+七、PlayerPermissions 完整枚举表（ulong 位标志）
+================================================================================
+KickingAndShortTermBanning=1, BanningUpToDay=2, LongTermBanning=4,
+ForceclassSelf=8, ForceclassToSpectator=0x10, ForceclassWithoutRestrictions=0x20,
+GivingItems=0x40, WarheadEvents=0x80, RespawnEvents=0x100, RoundEvents=0x200,
+SetGroup=0x400, GameplayData=0x800, Overwatch=0x1000, FacilityManagement=0x2000,
+PlayersManagement=0x4000, PermissionsManagement=0x8000, ServerConsoleCommands=0x10000,
+ViewHiddenBadges=0x20000, ServerConfigs=0x40000, Broadcasting=0x80000,
+PlayerSensitiveDataAccess=0x100000, Noclip=0x200000, AFKImmunity=0x400000,
+AdminChat=0x800000, ViewHiddenGlobalBadges=0x1000000, Announcer=0x2000000,
+Effects=0x4000000, FriendlyFireDetectorImmunity=0x8000000,
+FriendlyFireDetectorTempDisable=0x10000000, ServerLogLiveFeed=0x20000000,
+ExecuteAs=0x40000000, Vanish=0x80000000
+
+permissions.yml 的 UserGroup.Permissions 写这些名字(驼峰原样)。
+权限检查: PermissionsHandler.IsPermitted(sender.Permissions, perm)
+
+================================================================================
+八、内置 RA 命令全清单（RemoteAdminCommandHandler.LoadGeneratedCommands 原文）
+================================================================================
+[通用] query, cassieclear, audiopooldebug, buildinfo, config, contact, echo,
+  forcestart, globaltag, hello, help, hidetag, nextround, noop, perm, players,
+  quit, redirect, refreshcommands, restartnextround, ridlist, showtag,
+  softrestart, srvcfg, stopnextround, subscribe, tps, unsubscribe, uptime
+  [已校验 2026-09-28 修正] 原文 "softrrestart" 是错拼(实际 softrestart);
+  forceroundtime / lockdowndoor 并未出现在 RA 注册表(只有 roundtime/roundlock/lobbylock 与 lockdown),
+  且清单漏了 disarm / gift / path / value / reload / open / pocketdimensiondebug / sssexample 等
+[封禁] ban, gbankick, offlineban, unban
+[玩家操作] bring, bypass, changecolor, changecustomplayerinfo, changename,
+  displayname, effect, cleareffects, forceattachments, forcerole, giveloadout,
+  god, goto, heal, addcandy, playerinventory, strip, key, kill, noclip, overcharge,
+  overwatch, ping, release, scale, addexperience, setexperience, setlevel,
+  setgravity, setgroup, sethealth, setmaxhealth, sethiddenspectatable, stare,
+  state, release
+[传物] give, removeitem, forceequip, customkeycard
+[门] closedoor, destroydoor, doorslist, doortp, lockdoor, lockdown, opendoor,
+  repairdoor, unlockdoor, elevator, lockdowndoor
+[核弹] warhead(父命令)
+[广播] broadcast, clearbroadcast, playerbroadcast, cassie, cassieadvanced,
+  cassiesilent, cassiewords, intercomspeak, intercommute, intercomunmute,
+  intercomtext, intercomreset, intercomtimeout, mute, unmute
+[回合] roundlock, roundtime, lobbylock, forceroundtime
+[假人] dummies(父命令, RaDummyActions 按钮组)
+[玩具] spawntoy, destroytoy, teleporttree
+[其他] rcon, raconfig, reloadconfig, roundrestart, line, pocketdimension,
+  decontamination, cleanup, dms, serverevent, stripdown, wave, roomtp,
+  friendlyfiredetector, externallookup, executeas, scp3114history, visualizecolliders,
+  wiki, version, danger
+(命令类源码: CommandSystem.Commands.RemoteAdmin.* 每个命令一个类, 想看某命令
+ 实现直接开对应文件)
+ [已校验 2026-09-28 修正] 原写"共 81 个 RA 命令类 + 控制台命令 23 个" —— 实测
+ RemoteAdminCommandHandler.LoadGeneratedCommands(G_165046-165393) 注册 **123** 个命令类;
+ GameConsoleCommandHandler.LoadGeneratedCommands(G_164984-165029) 注册 **44** 个。
+ 另: warhead/dummies/decontamination/cleanup/dms/serverevent/wave 等父命令由各自
+ XxxCommand.Create() 注册, 用正则统计容易漏, 人工复核时应单独确认)
+
+================================================================================
+九、QueryProcessor（玩家游戏内 ~ 控制台）
+================================================================================
+  public class QueryProcessor : NetworkBehaviour
+  {
+      public static readonly ClientCommandHandler DotCommandHandler;  // "." 前缀命令池
+      public struct CommandData { string Command; string[] Usage; string Description;
+                                  string AliasOf; bool Hidden; }  // 命令同步给客户端补全
+      public bool OverridePasswordEnabled;   // 玩家能用控制台密码提权
+      public bool GameplayData;             // 该玩家是否被授予 GameplayData(实时同步)
+      public bool TryGetSender(out PlayerCommandSender sender);
+  }
+  游戏内按 ~ 打开控制台 → GameConsoleTransmission.ServerHandleCommand →
+  QueryProcessor.ProcessGameConsoleQuery → 命令分发(支持覆盖密码验证)。
+  "." 前缀 = ClientCommandHandler(如 .verify 验证)。
+
+================================================================================
+十、RA 相关配置文件路径（LabApi PathManager）
+================================================================================
+  RA 权限组:   permissions.yml (ServerStatic.RolesConfigPath)
+  游戏玩法:    config_gameplay (ConfigFile.GetConfigPath)
+  共享配置:    config_sharing
+  禁言名单:    MutesConfigPath (ConfigSharing.Paths[1])
+  UserId 封禁: UserIdBansPath (BanHandler.GetPath(BanType.UserId))
+  IP 封禁:     IpBansPath (BanHandler.GetPath(BanType.IP))
+  白名单:      UserIDWhitelist.txt
+  预留位:      UserIDReservedSlots.txt
+================================================================================

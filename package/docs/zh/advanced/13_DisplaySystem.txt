@@ -1,0 +1,215 @@
+﻿================================================================================
+SCP:SL 显示系统全攻略 —— 地图生成 / 广播 / 屏幕文字 / 动态挂载 四大显示通道
+================================================================================
+整理日期: 2026-09-02 (13号文档 · 与 00-12 配套)
+编写方式: 由一人从源码中逐个提取 API 信息, 排编整理成册 (官方源码 v1.1.7 + 游戏程序集)
+
+================================================================================
+一、总览：四大显示通道，先选对路
+================================================================================
+  需求                          用什么                    位置
+  ──────────────────────────────────────────────────────────────────────
+  屏幕中央大字(全服/单人)        Broadcast 广播            屏幕中上部
+  屏幕下方小字提示              Hint 提示系统             屏幕下方
+  世界里的漂浮文字/告示牌        TextToy (AdminToy家族)    3D空间中
+  语音广播(CASSIE)              Cassie / Announcer        全服语音
+  玩家自定义按键/滑条交互        SSS 系统(见12号文档)      设置页
+  程序化画地图                   Scp079.Map 体系           079屏幕/可参考
+  ──────────────────────────────────────────────────────────────────────
+  ★ 本文档讲 前三条 + 地图生成; 交互UI见 12 号文档。
+
+================================================================================
+二、Broadcast 广播系统（屏幕中央大字）
+================================================================================
+[底层实现] Broadcast : NetworkBehaviour (挂在 LocalHub 上, Broadcast.Singleton)
+  四个 RPC —— 全部已从源码确认:
+    TargetAddElement(conn, data, ushort time, BroadcastFlags)   定向给一人
+    RpcAddElement(data, time, flags)                            广播给全服
+    TargetClearElements(conn) / RpcClearElements()              清除
+  ★ data 支持 Unity 富文本(<color>/<b>/<i>/<size>), time = 显示秒数
+
+[Flags]
+  Normal = 0     正常广播
+  Truncated = 1  截断模式
+  AdminChat = 2  管理员频道样式
+
+[LabApi 封装] (直接用这些)
+  player.SendBroadcast("文本", 10)                    单人, 10秒
+  player.SendBroadcast("文本", 10, Broadcast.BroadcastFlags.Normal, true)
+                                                       // 第4参 true = 清掉之前的
+  player.ClearBroadcasts()                             清该玩家广播
+  Server.SendBroadcast("全服公告", 10)                  全服
+  Server.SendBroadcast(player, "文本", 10)             定向(静态重载)
+  Server.ClearBroadcasts() / ClearBroadcasts(player)
+  ★ 广播是"堆叠"的: 不清除时新广播叠在旧广播上方, shouldClearPrevious 参数控制
+
+================================================================================
+三、Hint 屏幕底部提示系统（SendHint 的底层全貌）
+================================================================================
+[调用链] LabApi SendHint → hub.hints.Show(new TextHint(...))
+  hub.hints = HintDisplay 组件 (游戏原生提示渲染器)
+
+[原生 API] (绕过 LabApi 直接用, 灵活度最高)
+  hub.hints.Show(new TextHint(
+      "文本 {0}",                                   // 支持 {0} 占位符
+      new HintParameter[] { new StringHintParameter("替换内容") },   // 占位符实参
+      HintEffectPresets.FadeInAndOut(1f),                           // 动画效果
+        // [已校验 2026-09-28] FadeInAndOut 返回值本身就是 HintEffect[],
+        //   不要写成 new HintEffect[]{ FadeInAndOut(...) }(套两层编译不过);
+        //   只有 FadeIn/FadeOut 返回单个对象, 才能放进 new HintEffect[]{...}
+      5f));                                         // durationScalar 时长倍率
+  HintDisplay.SuppressedReceivers                   // 被屏蔽提示的连接集合(静态)
+
+[HintParameter 参数家族] (文本 {0}{1}{2} 的动态实参)
+  StringHintParameter / IntHintParameter / FloatHintParameter / ByteHintParameter /
+  DoubleHintParameter / AmmoHintParameter / IdHintParameter /
+  ItemCategoryHintParameter / AnimationCurveHintParameter(动画化数值)
+  ★ 参数是"活"的: 数值变了提示内容自动跟着变(FormattableHint 机制)
+
+[HintEffect 动画效果家族] (配合 durationScalar 使用)
+  AlphaEffect            透明度效果(基础)
+  AlphaCurveHintEffect   曲线透明度(AnimationCurve 驱动)
+  CurveHintEffect        [已校验 2026-09-28] **abstract 基类(L148749), 不能 new!**
+                         可实例化的只有 AlphaCurveHintEffect(L148674) / AlphaEffect(L148704) / OutlineEffect(L148799)
+                         (基类 HintEffect 本身也是 abstract, L150075)
+  OutlineEffect          描边效果
+  HintEffectPresets 官方预设(直接调, 不用自己写曲线):
+    FadeIn(durationScalar, startScalar, iterations)          渐显
+    FadeOut(...)                                             渐隐
+    FadeInAndOut(window, durationScalar, startScalar)        渐显+渐隐
+    PulseAlpha(floor, peak, iterations, startOffset)         脉冲闪烁
+    TrailingPulseAlpha(...)                                  拖尾脉冲
+    CreateBumpCurve / CreateTrailingBumpCurve                自定义曲线生成器
+[组合示例]
+  var fx = HintEffectPresets.FadeInAndOut(2f);   // [已校验 2026-09-28] 返回值就是 HintEffect[], 不要再包一层
+  player.SendHint("<color=red>警报!</color>", fx, 10f);
+  hub.hints.Show(new TextHint("剩余 {0} 秒",
+      new HintParameter[] { new IntHintParameter(ammoCount) }, fx, 8f));
+      // ↑ IntHintParameter(数值) 填充 {0} 占位; 动态刷新 = 周期性重发 Show
+
+================================================================================
+四、TextToy 世界文字 + AdminToy 动态挂载（"动态挂载显示"主战场）
+================================================================================
+[AdminToy 家族] —— 服务器生成的网络同步玩具对象, 全部支持:
+  toy.Position / Rotation / Scale        位置姿态(写=同步)
+  toy.Parent                             ★挂载到任意 Transform(动态挂载核心!)
+  toy.MovementSmoothing (byte)           移动平滑度
+  toy.IsStatic                           静态优化
+  toy.Spawn() / toy.Destroy()            生命周期
+  家族成员: TextToy(文字) PrimitiveObjectToy(几何体) SpeakerToy(音响)
+  LightSourceToy(光源) WaypointToy(区域) ShootingTargetToy(靶)
+  CameraToy(监控) CapybaraToy Capybara
+  InteractableToy(可交互) —— [已校验 2026-09-28] 四事件(均 public event Action&lt;Player&gt;):
+    OnInteracted(L2317) / OnSearching(L2337) / OnSearched(L2357) / OnSearchAborted(L2377)
+  SpawnableCullingParent(可见性区域)
+
+[TextToy —— 世界里的漂浮文字]
+  游戏侧: TextFormat(格式串, 支持 {0}{1} 占位) + Arguments(SyncList<string> 实参)
+          + DisplaySize(Vector2, 默认 200x50)
+  LabApi 写法:
+    var sign = TextToy.Create(new Vector3(x,y,z));      // 生成(可选旋转/缩放/挂载)
+    sign.TextFormat = "<color=yellow>{0}</color> 号房";  // 格式串(支持富文本)
+    sign.Arguments.Add("173收容室");                      // SyncList 自动同步
+    sign.DisplaySize = new Vector2(300f, 60f);
+    sign.Spawn();                                        // networkSpawn=false 时手动调
+  ★ Arguments 是 SyncList —— 运行时修改自动同步, 可做动态告示牌:
+    sign.Arguments[0] = "新内容";                        // 全服立刻看到变化
+
+[动态挂载 —— 跟着玩家/物体走]
+  sign.Parent = player.Camera;          // 文字牌跟随玩家头部
+  sign.Parent = Map.Rooms.First().Transform;   // 挂在房间上
+  sign.Parent = null;                   // 解除挂载回世界坐标
+  ★ Parent + MovementSmoothing 组合 = 平滑跟随的名字牌/头顶文字
+  ★ 挂到玩家身上做"头顶称号": TextToy + Parent=玩家相机 + Arguments 同步数据
+
+[PrimitiveObjectToy 几何体]
+  toy.Type = PrimitiveType.Sphere/Cube/Quad/...; toy.Color = Color.red;
+  → 配合 TextToy 做可视化标记/区域框
+
+[SpeakerToy 3D音响] (语音点位, 见 04 文档完整API)
+  speaker.Position = 门口; speaker.Play(samples); ValidPlayers 过滤听众
+
+================================================================================
+五、地图生成系统（Seed / 事件 / 生成器 / 079地图）
+================================================================================
+[SeedSynchronizer —— 种子与生成生命周期] (MapGeneration 命名空间)
+  SeedSynchronizer.Seed                 本回合种子(静态只读)
+  SeedSynchronizer.MapGenerated         是否已生成
+  SeedSynchronizer.TimeSinceMapGeneration  距生成秒数
+  GenerationDisabledSeed = -1           特殊值(禁用生成)
+  ★ 三个官方静态事件(可直接 += 订阅, 不用等 LabApi 包装):
+    SeedSynchronizer.OnBeforeGenerated  += () => {};          生成前
+    SeedSynchronizer.OnGenerationStage  += p => {};           每阶段(p=MapGenerationPhase)
+    SeedSynchronizer.OnGenerationFinished += () => {};        生成完毕
+
+[LabApi 事件] (更方便)
+  ServerEvents.MapGenerating += ev => { ev.Seed = 12345; };   // ★可改种子=固定地图!
+  ServerEvents.MapGenerated += ev => { /* seed已知, 房间已可查 */ };
+  ★ 固定种子 = 每回合同一张地图(测试/定制布局神器), 配合 ev.IsAllowed 可完全接管
+
+[生成阶段] MapGenerationPhase 8 阶段(OnGenerationStage 逐阶段触发):
+  RoomCoordsRegistrations(房间坐标注册) → ParentRoomRegistration →
+  RelativePositioningWaypoints(相对坐标路标) → ComplexDecorationsAndClutter(复杂装饰) →
+  SimpleDecorations(简单装饰) → CullingCaching(剔除缓存) →
+  SpawnableStructures(可生成结构) → StaticBatching(静态合批)
+
+[生成器类] (MapGeneration 命名空间)   [已校验 2026-09-28 更正: 并非都继承 ZoneGenerator]
+  ZoneGenerator (abstract : MonoBehaviour, G_144260)
+    ├ AtlasZoneGenerator (G_143087)
+    │   ├ LightContainmentZoneGenerator (LCZ, G_143459)
+    │   └ EntranceZoneGenerator (EZ, G_143350)
+    └ SingleRoomZoneGenerator (G_144131)
+  SpawnableRoom  : **MonoBehaviour**(G_144150) —— 不是 ZoneGenerator 子类
+  RoomUtils      是 **static class**(G_143807) —— 不是 ZoneGenerator 子类
+  ★ 深度改地图 = Harmony 挂这些生成器(高级玩法, 有事件够用就别碰)
+
+[Scp079.Map —— 游戏内程序化地图显示系统] (13个文件)
+  HczMap / LczMap / SurfaceMap / ProceduralZoneMap (IZoneMap 接口)
+  Scp079MapGui(渲染) / Scp079MapToggler(开关) / Scp079TargetCounter(目标计数)
+  Scp079TeammateIndicators(队友指示) / ZoneBlackoutIcon(停电图标)
+  ★ 079 的小地图是纯代码程序化绘制的 —— 想做自定义雷达/地图显示,
+    这是现成的参考实现(研究价值高)
+
+[生成期物品] InitiallySpawnedItems(开局物品表) / SpawnableRoom
+
+================================================================================
+六、用法配方汇总（复制即用）
+================================================================================
+[进服欢迎横幅(中央大字)]
+  PlayerEvents.Joined += ev =>
+      ev.Player.SendBroadcast($"欢迎 {ev.Player.Nickname}!", 8);
+
+[定时全服公告]
+  Timing.RunCoroutine(AnnounceLoop());
+  IEnumerator<float> AnnounceLoop()
+  { while (true) { yield return Timing.WaitForSeconds(600f);
+      Server.SendBroadcast("<color=green>服务器运营中, 拉人进服!</color>", 10); } }
+
+[渐显渐隐警报提示]
+  player.SendHint("<color=red>警报: 核弹已启动</color>",
+      HintEffectPresets.FadeInAndOut(1.5f), 10f);   // [已校验 2026-09-28] 同前: FadeInAndOut 已返回数组
+
+[门口告示牌(动态)]
+  var sign = TextToy.Create(door.Position + Vector3.up * 2f);
+  sign.TextFormat = "<color=cyan>[{0}]</color>"; sign.Arguments.Add("检查点A");
+  sign.DisplaySize = new Vector2(250f, 50f); sign.Spawn();
+
+[跟随玩家的头顶称号]
+  var tag = TextToy.Create(Vector3.zero, networkSpawn: false);
+  // [已校验 2026-09-28] 原文写 Create(default, …) 会**重载歧义 CS0121**:
+  //   同时存在 Create(Transform? = null, bool = true)(L_3295) 与
+  //            Create(Vector3, Transform? = null, bool = true)(L_3300),
+  //   写 default 编译器选不出来 → 必须显式写 Vector3.zero 或 (Transform)null
+  tag.TextFormat = "<color=gold>{0}</color>"; tag.Arguments.Add("管理员");
+  tag.DisplaySize = new Vector2(150f, 40f);
+  tag.Parent = player.Camera; tag.Spawn();
+  // 换称号: tag.Arguments[0] = "新称号"; (SyncList 自动同步)
+
+[固定种子测试地图]
+  ServerEvents.MapGenerating += ev => ev.Seed = 20260902;
+
+[生成阶段打点(研究地图生成)]
+  SeedSynchronizer.OnGenerationStage += p => Logger.Info($"地图生成阶段: {p}");
+
+[清屏] player.ClearBroadcasts(); / Server.ClearBroadcasts();
+================================================================================

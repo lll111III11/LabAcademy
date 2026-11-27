@@ -1,14 +1,16 @@
 ================================================================================
-LabAcademy 学习插件包 v1.0.0
+LabAcademy 学习插件包 v1.1.0
 SCP:SL 14.2.9 · LabAPI 1.1.7 · .NET Framework 4.8
 ================================================================================
 
 【包里有什么 / Contents / Содержимое】
 
   LabAcademy.dll              学习插件（放进 plugins/global 即自动加载）
-  docs/zh/*.txt, *.md         中文：4 章教程（TXT 分章 + 完整 MD）
-  docs/en/*.txt, *.md         English: 4 chapters (TXT per chapter + full MD)
-  docs/ru/*.txt, *.md         Русский: 4 главы (TXT по главам + полный MD)
+  docs/zh/*.txt, *.md         中文：4 章入门（TXT 分章 + 完整 MD）
+  docs/zh/advanced/*.txt      中文：17 篇进阶长文（RA/UI/显示/物品/Harmony 等）
+  docs/zh/advanced-index.txt  进阶篇目录（中文）
+  docs/en/*.txt, *.md         English: 4 chapters + advanced index
+  docs/ru/*.txt, *.md         Русский: 4 главы + каталог продвинутых тем
   video/LabAcademy-zh.mp4     中文 AI 配音讲解视频
   video/LabAcademy-en.mp4     English AI-narrated video
   video/LabAcademy-ru.mp4     Видео с русской озвучкой
@@ -27,6 +29,8 @@ SCP:SL 14.2.9 · LabAPI 1.1.7 · .NET Framework 4.8
 
   learn                 列出 4 章目录
   learn 1 .. learn 4    打开对应章节（玩家分 3 页显示，控制台输出全文）
+  learn adv             进阶篇目录（17 个专题，游戏内分 2 页）
+  learn adv 1..17       查看单篇摘要
   learn lang zh|en|ru   切换自己的语言
 
   三个入口都可用：客户端 ~ 控制台 / 服务器控制台 / RA 面板
