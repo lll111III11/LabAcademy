@@ -2,11 +2,11 @@
 
 > SCP:SL 14.2.9 · LabAPI 1.1.7 · .NET Framework 4.8
 
-一个装进服务器就能在游戏里学 LabAPI 的插件：4 章入门，中 / 英 / 俄三语，
+一个装进服务器就能在游戏里学 LabAPI 的插件：4 章入门 + 17 篇进阶专题，中 / 英 / 俄三语，
 配套 TXT / Markdown 文档与三语 AI 配音讲解视频。
 
-A plugin that teaches LabAPI in game: 4 chapters, Chinese / English / Russian,
-with TXT / Markdown docs and AI-narrated videos in all three languages.
+A plugin that teaches LabAPI in game: 4 chapters + 17 advanced topics,
+Chinese / English / Russian, with TXT / Markdown docs and AI-narrated videos.
 
 ---
 
@@ -48,15 +48,17 @@ RA 面板与 CommandSystem、游戏本体关键系统、完整示例插件、官
 
 ## 学习包 / Package
 
-Release 里的 `LabAcademy-Package-1.0.0.zip` 含：
+Release 里的 `LabAcademy-Package-1.1.0.zip` 含：
 
 - `LabAcademy.dll`
 - `docs/zh|en|ru`：每语 5 个 TXT（总览 + 4 章）+ 完整 MD
+- `docs/zh/advanced`：17 篇进阶长文（约 260 KB）
+- `docs/{zh,en,ru}/advanced-index.txt`：三语进阶目录
 - `video/LabAcademy-zh|en|ru.mp4`：三语配音讲解视频（1080p）
 
 ## 视频 / Videos
 
-- 6 段：总览 + 4 章 + 四章合体，随配音自动翻页
+- 6 段（入门 4 章）：总览 + 4 章 + 四章合体，随配音自动翻页
 - 配音：Google Translate TTS（zh-CN / en / ru）
 - 画面：PowerPoint 生成，深色星空底 + 青色强调条
 - 分镜与配音稿：`package/video/scripts.json`、`slides.json`
