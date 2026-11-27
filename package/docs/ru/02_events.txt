@@ -1,0 +1,75 @@
+## Глава 2 - События
+
+### Что это
+
+Каждое действие в игре (вход, урон, смерть, подбор, голос) поднимает событие.
+Подпишитесь — и ваш код выполнится в момент события.
+
+### Три способа
+
+```csharp
+// 1) статические события (чаще всего)
+PlayerEvents.Death += OnDeath;     // Enable
+PlayerEvents.Death -= OnDeath;     // Disable (симметрично!)
+
+private void OnDeath(PlayerDeathEventArgs ev)
+{
+    ev.Attacker?.SendHint($"убит {ev.Player.Nickname}", 3f);
+}
+```
+
+```csharp
+// 2) CustomEventsHandler (удобно при множестве событий)
+public class MyHandler : CustomEventsHandler
+{
+    public override void OnPlayerDeath(PlayerDeathEventArgs ev) { }
+}
+// Enable: CustomHandlersManager.RegisterEventsHandler(handler);
+// Disable: CustomHandlersManager.UnregisterEventsHandler(handler);
+```
+
+```csharp
+// 3) Harmony (только если события нет в LabAPI)
+Harmony harmony = new Harmony("com.me.myplugin");
+harmony.PatchAll();
+// Disable: harmony.UnpatchAll("com.me.myplugin");
+```
+
+### Правило имён
+
+| Суффикс | Значение | Отменяемо |
+| --- | --- | --- |
+| `-ing` | до действия | обычно да (`ev.IsAllowed = false`) |
+| `-ed` | после действия | нет |
+
+### Общие поля
+
+| Поле | Значение |
+| --- | --- |
+| `Player` | субъект |
+| `IsAllowed` | false отменяет действие |
+| `Attacker` / `Target` / `Victim` | связанные игроки |
+| `DamageHandler` | урон, можно менять |
+| `Item` / `Pickup` / `Room` | связанные объекты |
+
+### Частые события
+
+| Сценарий | Событие |
+| --- | --- |
+| вход / выход | `PlayerEvents.Joined` / `Left` |
+| урон / смерть | `Hurting` / `Hurt`, `Dying` / `Death` |
+| подбор / выброс | `PickingUpItem` / `DroppedItem` |
+| голос | `SendingVoiceMessage` / `ReceivingVoiceMessage` |
+| раунд | `ServerEvents.RoundStarting` / `RoundEnded` |
+
+### Аналогия: дверной звонок
+
+`-ing` = дверь ещё закрыта, вы решаете открывать ли; `-ed` = гость уже вошёл, вы записываете;
+`ev.Player` — гость.
+
+### Вместе
+
+**Событие + API = автоматическая реакция**: «игрок умер (событие) → сообщить убийце (API)».
+Без опроса и таймеров — игра следит за вас.
+
+---

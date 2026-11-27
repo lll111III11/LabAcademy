@@ -1,0 +1,201 @@
+## 第 4 章 · 命令系统
+
+### 4.1 它是什么
+
+实现 `CommandSystem.ICommand` 并挂上 `[CommandHandler(typeof(...))]`，
+LabAPI 在插件 `Enable()` 时自动扫描注册，不需要手写注册代码。
+
+### 4.2 三个命令池
+
+| 特性 | 入口 | 谁用 |
+| --- | --- | --- |
+| `RemoteAdminCommandHandler` | RA 管理面板 | 管理员 |
+| `GameConsoleCommandHandler` | 服务器控制台 | 服主 / 运维 |
+| `ClientCommandHandler` | 客户端 `~` 控制台 | 玩家 |
+
+同一个类可以同时挂多个特性，三处都生效。
+
+### 4.3 最小模板
+
+```csharp
+using System;
+using CommandSystem;
+using LabApi.Features.Wrappers;
+
+[CommandHandler(typeof(RemoteAdminCommandHandler))]
+[CommandHandler(typeof(GameConsoleCommandHandler))]
+public class HealCommand : ICommand, IUsageProvider
+{
+    public string Command => "heal";
+    public string[] Aliases => new[] { "治疗" };
+    public string Description => "治疗玩家";
+    public string[] Usage => new[] { "玩家名(可省略)" };
+
+    public bool Execute(ArraySegment<string> arguments, ICommandSender sender, out string response)
+    {
+        if (arguments.Count == 0)
+        {
+            foreach (Player p in Player.ReadyList) p.Heal(p.MaxHealth);
+            response = "已治疗所有玩家";
+            return true;            // true = 绿色成功
+        }
+
+        string name = arguments.Array[arguments.Offset];
+        if (!Player.TryGetPlayersByName(name, out var list))
+        {
+            response = $"找不到玩家 {name}";
+            return false;           // false = 红色失败
+        }
+        foreach (Player p in list) p.Heal(p.MaxHealth);
+        response = $"已治疗 {list.Count} 人";
+        return true;
+    }
+}
+```
+
+### 4.4 父子命令
+
+```csharp
+[CommandHandler(typeof(RemoteAdminCommandHandler))]
+public class MyToolsCommand : ParentCommand
+{
+    public override string Command => "mytools";
+    public override string[] Aliases => new[] { "mt" };
+    public override string Description => "我的工具箱";
+
+    public MyToolsCommand()
+    {
+        RegisterCommand(new SubA());
+    }
+
+    public override void LoadGeneratedCommands() { }
+
+    protected override bool ExecuteParent(ArraySegment<string> arguments,
+        ICommandSender sender, out string response)
+    {
+        response = "用法: mytools a";
+        return false;
+    }
+}
+
+[CommandHandler(typeof(MyToolsCommand))]   // 挂到父命令 = 子命令
+public class SubA : ICommand
+{
+    public string Command => "a";
+    public string[] Aliases => Array.Empty<string>();
+    public string Description => "子命令A";
+    public bool Execute(ArraySegment<string> arguments, ICommandSender sender, out string response)
+    {
+        response = "A 执行了";
+        return true;
+    }
+}
+```
+
+### 4.5 内置命令
+
+| 命令 | 作用 |
+| --- | --- |
+| `labapi` / `lab` | 总入口 |
+| `labapi list` | 列出已加载插件 |
+| `labapi reload <插件名|all>` | 热重载 |
+| `labapi reloadcommands` | 重新扫描命令 |
+
+### 4.6 类比：对讲机三个频道
+
+- RA 面板：管理员频道
+- 服务器控制台：机房频道
+- 客户端 `~`：现场频道
+
+`[CommandHandler]` 就是“监听哪个频道”；一个类挂三个，等于三个频道都有人接。
+
+### 4.7 组合起来像什么
+
+**命令 + API = 管理员工具**：
+“输入 `heal 张三`（命令）→ 找到玩家、加满血（API）→ 返回绿色成功（response）”。
+
+---
+
+## 四章合体：一个完整小插件
+
+```csharp
+using System;
+using System.ComponentModel;
+using CommandSystem;
+using LabApi.Events.Handlers;
+using LabApi.Events.Arguments.PlayerEvents;
+using LabApi.Features;
+using LabApi.Features.Console;
+using LabApi.Features.Wrappers;
+using LabApi.Loader.Features.Plugins;
+
+public class HelloPlugin : Plugin<HelloPlugin.Config>
+{
+    public override string Name => "HelloPlugin";
+    public override string Description => "四章合体示例";
+    public override string Author => "Me";
+    public override Version RequiredApiVersion => LabApiProperties.CurrentVersion;
+
+    public class Config
+    {
+        [Description("进服欢迎语")]
+        public string Welcome { get; set; } = "欢迎来到服务器!";
+        [Description("是否发放无线电")]
+        public bool GiveRadio { get; set; } = true;
+    }
+
+    public override void Enable()
+    {
+        PlayerEvents.Joined += OnJoined;   // 第 2 章：事件
+    }
+
+    public override void Disable()
+    {
+        PlayerEvents.Joined -= OnJoined;
+    }
+
+    private void OnJoined(PlayerJoinedEventArgs ev)   // 第 2 章
+    {
+        ev.Player.SendHint(Config.Welcome, 5f);       // 第 3 章：Player API
+        if (Config.GiveRadio)
+        {
+            ev.Player.AddItem(ItemType.Radio);
+        }
+    }
+}
+
+[CommandHandler(typeof(GameConsoleCommandHandler))]   // 第 4 章：命令
+public class WelcomeCommand : ICommand
+{
+    public string Command => "welcome";
+    public string[] Aliases => Array.Empty<string>();
+    public string Description => "给全服发欢迎语";
+    public bool Execute(ArraySegment<string> arguments, ICommandSender sender, out string response)
+    {
+        foreach (Player p in Player.ReadyList)       // 第 3 章
+        {
+            p.SendHint("欢迎!", 5f);
+        }
+        response = "已发送";
+        return true;
+    }
+}
+```
+
+这就是四章合起来的样子：
+**第 1 章** 的工牌让它进场，**第 2 章** 的门铃让它知道有人来，
+**第 3 章** 的遥控器让它做事，**第 4 章** 的对讲机让别人能叫它。
+
+---
+
+
+## 速查表
+
+| 想做什么 | 去哪里看 |
+| --- | --- |
+| 插件怎么写 | 第 1 章 / `Plugin<TConfig>` |
+| 有哪些事件 | 第 2 章 / `LabApi.Events.Handlers.*` |
+| 怎么给玩家发东西 | 第 3 章 / `Player` |
+| 怎么加命令 | 第 4 章 / `ICommand` + `[CommandHandler]` |
+| 全部类成员 | 附录 `04_LabAPI全部类公开成员索引` |
+| 游戏本体类 | 附录 `05_游戏本体命名空间与类总表` |

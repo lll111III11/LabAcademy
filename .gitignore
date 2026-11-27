@@ -1,0 +1,6 @@
+bin/
+obj/
+package/video/audio/
+package/video/durations.json
+*.zip
+.vs/

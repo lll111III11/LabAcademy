@@ -1,0 +1,47 @@
+## Глава 3 - Основной API
+
+### Что это
+
+Классы-обёртки в `LabApi.Features.Wrappers`. Четыре главных: `Player`, `Round`, `Server`, `Map`.
+
+### Player
+
+| Область | Члены |
+| --- | --- |
+| получение | `Player.List`, `ReadyList`, `Get(...)` |
+| личность | `Nickname`, `UserId`, `Role`, `Team`, `IsSCP`, `IsNTF` |
+| здоровье | `Health`, `MaxHealth`, `Heal()`, `Damage()`, `Kill()` |
+| позиция | `Position`, `Rotation`, `Room`, `Zone` |
+| инвентарь | `Items`, `AddItem()`, `RemoveItem()`, `DropItem()` |
+| сообщения | `SendHint()`, `SendBroadcast()`, `SendConsoleMessage()` |
+| админ | `Ban()`, `Kick()`, `Mute()`, `Reconnect()` |
+| голос | `VoiceChannel`, `IsMuted`, `IsSpeaking` |
+
+### Round / Server / Map
+
+| Класс | Члены |
+| --- | --- |
+| `Round` | `IsRoundStarted`, `Start()`, `Restart()`, `End()` |
+| `Server` | `Port`, `PlayerCount`, `RunCommand()`, `Shutdown()` |
+| `Map` | `Rooms`, `Doors`, `GetRandomRoom()`, `TurnOffLights()` |
+
+### Рецепты
+
+```csharp
+foreach (Player p in Player.ReadyList) p.SendHint("Раунд начался!", 5f);
+player.AddItem(ItemType.Radio);
+Map.TurnOffLights(10f, FacilityZone.HeavyContainment);
+Pickup p = Pickup.Create(ItemType.Medkit, position); p.Spawn();
+Warhead.Start();
+```
+
+### Аналогия: четыре пульта
+
+`Player` — люди; `Round` — часы матча; `Server` — главный рубильник; `Map` — комплекс.
+
+### Вместе
+
+**Событие + Player API = автосервис** (вход → подсказка, предмет, лечение).
+**Round + Map = управление сценой** (старт раунда → свет выключен, двери закрыты).
+
+---

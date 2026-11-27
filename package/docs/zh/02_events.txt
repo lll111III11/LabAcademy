@@ -1,0 +1,89 @@
+## 第 2 章 · 事件系统
+
+### 2.1 它是什么
+
+游戏里每发生一件事（玩家进服、受伤、死亡、捡东西、说话），LabAPI 都会发出一个“事件”。
+你订阅它，就能在事情发生时执行自己的代码。
+
+### 2.2 三种写法
+
+**写法一：静态事件（最常用）**
+
+```csharp
+using LabApi.Events.Handlers;
+using LabApi.Events.Arguments.PlayerEvents;
+
+PlayerEvents.Death += OnDeath;          // Enable 里
+PlayerEvents.Death -= OnDeath;          // Disable 里，必须对称
+
+private void OnDeath(PlayerDeathEventArgs ev)
+{
+    ev.Attacker?.SendHint($"击杀 {ev.Player.Nickname}", 3f);
+}
+```
+
+**写法二：继承 CustomEventsHandler（事件多时更清爽）**
+
+```csharp
+public class MyHandler : CustomEventsHandler
+{
+    public override void OnPlayerDeath(PlayerDeathEventArgs ev) { }
+    public override void OnServerRoundStarted() { }
+}
+
+// Enable: CustomHandlersManager.RegisterEventsHandler(handler);
+// Disable: CustomHandlersManager.UnregisterEventsHandler(handler);
+```
+
+**写法三：Harmony 补丁（LabAPI 没覆盖时才用）**
+
+```csharp
+Harmony harmony = new Harmony("com.me.myplugin");
+harmony.PatchAll();                 // Enable
+harmony.UnpatchAll("com.me.myplugin"); // Disable
+```
+
+### 2.3 命名规律（记住这一条就够）
+
+| 后缀 | 含义 | 能否取消 |
+| --- | --- | --- |
+| `-ing` | 动作发生**前** | 通常可以（`ev.IsAllowed = false`） |
+| `-ed` | 动作发生**后** | 不能，只能做记录 |
+
+例：`Hurting`（伤前，可取消）→ `Hurt`（已受伤）；`ChangingRole` → `ChangedRole`。
+
+### 2.4 事件参数通用字段
+
+| 接口 / 字段 | 含义 |
+| --- | --- |
+| `IPlayerEvent.Player` | 主语玩家 |
+| `ICancellableEvent.IsAllowed` | 设 false 取消本次动作 |
+| `Attacker` / `Target` / `Victim` | 相关玩家 |
+| `DamageHandler` | 伤害句柄，可改数值/类型 |
+| `Item` / `Pickup` / `Room` | 相关物品 / 掉落物 / 房间 |
+
+### 2.5 常用事件速查
+
+| 场景 | 事件 |
+| --- | --- |
+| 玩家进出 | `PlayerEvents.Joined` / `Left` |
+| 受伤 / 死亡 | `Hurting` / `Hurt`、`Dying` / `Death` |
+| 捡起 / 丢弃 | `PickingUpItem` / `PickedUpItem`、`DroppingItem` / `DroppedItem` |
+| 语音 | `SendingVoiceMessage` / `ReceivingVoiceMessage` |
+| 回合 | `ServerEvents.RoundStarting` / `RoundEnded` |
+| 命令 | `ServerEvents.CommandExecuting` / `CommandExecuted` |
+
+### 2.6 类比：门铃
+
+- 有人按门铃 → 你收到通知（事件触发）
+- `-ing`：门还没开，你可以决定开不开（`IsAllowed = false` 就是不开）
+- `-ed`：人已经进来了，你只能记录
+- `ev.Player`：按门铃的那个人
+
+### 2.7 组合起来像什么
+
+**事件 + API = 自动反应**。
+“玩家死亡（事件）→ 给凶手发提示（API）”就是一个完整的自动反应；
+不需要轮询、不需要计时器，游戏帮你盯着。
+
+---

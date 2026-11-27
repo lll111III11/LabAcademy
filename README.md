@@ -1,0 +1,57 @@
+# LabAcademy — LabAPI 学习插件 / LabAPI Learning Plugin
+
+> SCP:SL 14.2.9 · LabAPI 1.1.7 · .NET Framework 4.8
+
+一个装进服务器就能在游戏里学 LabAPI 的插件：4 章入门，中 / 英 / 俄三语，
+配套 TXT / Markdown 文档与三语 AI 配音讲解视频。
+
+A plugin that teaches LabAPI in game: 4 chapters, Chinese / English / Russian,
+with TXT / Markdown docs and AI-narrated videos in all three languages.
+
+---
+
+## 安装 / Install
+
+1. 下载 `LabAcademy.dll`（Release 资产或插件包内）。
+2. 放到 `%APPDATA%\SCP Secret Laboratory\LabAPI\plugins\global\`。
+3. 重启服务器，或控制台执行 `labapi reload LabAcademy`。
+
+## 使用 / Usage
+
+| 命令 | 作用 |
+| --- | --- |
+| `learn` | 列出 4 章目录 |
+| `learn 1` … `learn 4` | 打开对应章节（游戏内 3 页 hint，控制台输出全文） |
+| `learn lang zh\|en\|ru` | 切换自己的语言 |
+
+三个入口：客户端 `~` 控制台 / 服务器控制台 / RA 面板。
+
+## 四章 / Chapters
+
+1. **插件骨架**（工牌）：目录、基类、生命周期、配置、权限、日志
+2. **事件系统**（门铃）：三种写法、-ing / -ed、可取消事件
+3. **核心 API**（四个遥控器）：Player / Round / Server / Map
+4. **命令系统**（对讲机三频道）：ICommand、ParentCommand 子命令
+
+## 学习包 / Package
+
+Release 里的 `LabAcademy-Package-1.0.0.zip` 含：
+
+- `LabAcademy.dll`
+- `docs/zh|en|ru`：每语 5 个 TXT（总览 + 4 章）+ 完整 MD
+- `video/LabAcademy-zh|en|ru.mp4`：三语配音讲解视频（1080p）
+
+## 视频 / Videos
+
+- 6 段：总览 + 4 章 + 四章合体，随配音自动翻页
+- 配音：Google Translate TTS（zh-CN / en / ru）
+- 画面：PowerPoint 生成，深色星空底 + 青色强调条
+- 分镜与配音稿：`package/video/scripts.json`、`slides.json`
+
+## 依赖 / Requirements
+
+- SCP:SL Dedicated Server 14.2.9
+- LabAPI 1.1.7
+- .NET Framework 4.8
+
+不依赖 HintChorus / HintServiceMeow / RueI；显示使用原生 hint 富文本（size / align / voffset）。

@@ -1,0 +1,48 @@
+## Chapter 3 - Core API
+
+### What it is
+
+Wrapper classes under `LabApi.Features.Wrappers`. The four you need most:
+`Player`, `Round`, `Server`, `Map`.
+
+### Player
+
+| Area | Members |
+| --- | --- |
+| get | `Player.List`, `ReadyList`, `Get(...)`, `GetByNickname` |
+| identity | `Nickname`, `UserId`, `Role`, `Team`, `IsSCP`, `IsNTF` |
+| health | `Health`, `MaxHealth`, `Heal()`, `Damage()`, `Kill()` |
+| position | `Position`, `Rotation`, `Room`, `Zone` |
+| inventory | `Items`, `AddItem()`, `RemoveItem()`, `DropItem()` |
+| messages | `SendHint()`, `SendBroadcast()`, `SendConsoleMessage()` |
+| admin | `Ban()`, `Kick()`, `Mute()`, `Reconnect()` |
+| voice | `VoiceChannel`, `IsMuted`, `IsSpeaking` |
+
+### Round / Server / Map
+
+| Class | Members |
+| --- | --- |
+| `Round` | `IsRoundStarted`, `Start()`, `Restart()`, `End()`, `Duration` |
+| `Server` | `Port`, `PlayerCount`, `RunCommand()`, `Shutdown()`, `BanPlayer()` |
+| `Map` | `Rooms`, `Doors`, `GetRandomRoom()`, `TurnOffLights()`, `Pickups` |
+
+### Recipes
+
+```csharp
+foreach (Player p in Player.ReadyList) p.SendHint("Round started!", 5f);
+player.AddItem(ItemType.Radio);
+Map.TurnOffLights(10f, FacilityZone.HeavyContainment);
+Pickup p = Pickup.Create(ItemType.Medkit, position); p.Spawn();
+Warhead.Start();
+```
+
+### Analogy: four remotes
+
+`Player` = people; `Round` = the match clock; `Server` = master switch; `Map` = the facility.
+
+### Put together
+
+**Event + Player API = automatic service** (join → hint, item, heal).
+**Round + Map = scene control** (round start → lights off, doors locked, items spawned).
+
+---

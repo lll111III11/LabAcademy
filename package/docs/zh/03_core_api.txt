@@ -1,0 +1,72 @@
+## 第 3 章 · 核心 API
+
+### 3.1 它是什么
+
+`LabApi.Features.Wrappers` 下的包装类，把游戏底层的复杂对象包成好用的属性/方法。
+最常用的四个：`Player`、`Round`、`Server`、`Map`。
+
+### 3.2 Player（人）
+
+| 分类 | 常用成员 |
+| --- | --- |
+| 获取 | `Player.List`、`ReadyList`、`Get(...)`、`GetByNickname` |
+| 身份 | `Nickname`、`UserId`、`Role`、`Team`、`IsSCP`、`IsNTF`、`IsHuman` |
+| 生命 | `Health`、`MaxHealth`、`ArtificialHealth`、`Heal()`、`Damage()`、`Kill()` |
+| 位置 | `Position`、`Rotation`、`Room`、`Zone`、`Move()` |
+| 背包 | `Items`、`CurrentItem`、`AddItem()`、`RemoveItem()`、`DropItem()` |
+| 消息 | `SendHint()`、`SendBroadcast()`、`SendConsoleMessage()`、`SendHitMarker()` |
+| 管理 | `Ban()`、`Kick()`、`Mute()`、`Reconnect()`、`RedirectToServer()` |
+| 语音 | `VoiceChannel`、`IsMuted`、`IsSpeaking`、`IsUsingRadio` |
+
+### 3.3 Round / Server / Map
+
+| 类 | 常用成员 |
+| --- | --- |
+| `Round` | `IsRoundStarted`、`Start()`、`Restart()`、`End()`、`Duration`、`IsLocked` |
+| `Server` | `Port`、`PlayerCount`、`RunCommand()`、`Shutdown()`、`Restart()`、`BanPlayer()`、`SendBroadcast()` |
+| `Map` | `Rooms`、`Doors`、`GetRandomRoom()`、`TurnOffLights()`、`Pickups`、`Ragdolls` |
+
+### 3.4 生成类
+
+```csharp
+Pickup p = Pickup.Create(ItemType.Medkit, position);   // 地上物品
+p.Spawn();
+Ragdoll.SpawnRagdoll(player, damageHandler);           // 尸体
+Warhead.Start();                                        // 核弹倒计时
+Warhead.Detonate();                                     // 立即爆炸
+```
+
+### 3.5 常用配方（复制即用）
+
+```csharp
+// 给全服发提示
+foreach (Player p in Player.ReadyList) p.SendHint("回合开始!", 5f);
+
+// 把所有 D 级传送到入口
+foreach (Player p in Player.List)
+    if (p.Role == RoleTypeId.ClassD)
+        p.Position = Map.GetRandomRoom(FacilityZone.Entrance).Position + Vector3.up;
+
+// 给玩家一把无线电
+player.AddItem(ItemType.Radio);
+
+// HCZ 断电 10 秒
+Map.TurnOffLights(10f, FacilityZone.HeavyContainment);
+```
+
+### 3.6 类比：四个遥控器
+
+| 遥控器 | 管什么 |
+| --- | --- |
+| `Player` | 人：血量、位置、背包、消息 |
+| `Round` | 这一局的时钟：开始、结束、重开 |
+| `Server` | 机房总闸：广播、踢人、关服 |
+| `Map` | 地图布局：房间、门、灯、掉落物 |
+
+### 3.7 组合起来像什么
+
+**事件 + Player API = 自动服务**：
+“玩家进服（事件）→ 发提示、发物品、加血（API）”。
+**Round + Map = 场景控制**：“回合开始 → 关灯、封锁门、刷物品”。
+
+---

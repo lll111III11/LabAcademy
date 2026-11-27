@@ -1,0 +1,75 @@
+## Chapter 2 - Events
+
+### What it is
+
+Every action in the game (join, hurt, death, pickup, voice) raises an event.
+Subscribe and your code runs when it happens.
+
+### Three ways
+
+```csharp
+// 1) static events (most common)
+PlayerEvents.Death += OnDeath;     // Enable
+PlayerEvents.Death -= OnDeath;     // Disable (must be symmetric)
+
+private void OnDeath(PlayerDeathEventArgs ev)
+{
+    ev.Attacker?.SendHint($"killed {ev.Player.Nickname}", 3f);
+}
+```
+
+```csharp
+// 2) CustomEventsHandler (cleaner with many events)
+public class MyHandler : CustomEventsHandler
+{
+    public override void OnPlayerDeath(PlayerDeathEventArgs ev) { }
+}
+// Enable: CustomHandlersManager.RegisterEventsHandler(handler);
+// Disable: CustomHandlersManager.UnregisterEventsHandler(handler);
+```
+
+```csharp
+// 3) Harmony (only when LabAPI has no event)
+Harmony harmony = new Harmony("com.me.myplugin");
+harmony.PatchAll();
+// Disable: harmony.UnpatchAll("com.me.myplugin");
+```
+
+### Naming rule
+
+| Suffix | Meaning | Cancellable |
+| --- | --- | --- |
+| `-ing` | before the action | usually yes (`ev.IsAllowed = false`) |
+| `-ed` | after the action | no |
+
+### Common event fields
+
+| Field | Meaning |
+| --- | --- |
+| `Player` | subject player |
+| `IsAllowed` | set false to cancel |
+| `Attacker` / `Target` / `Victim` | related players |
+| `DamageHandler` | damage handle, editable |
+| `Item` / `Pickup` / `Room` | related objects |
+
+### Common events
+
+| Scenario | Event |
+| --- | --- |
+| join / leave | `PlayerEvents.Joined` / `Left` |
+| hurt / death | `Hurting` / `Hurt`, `Dying` / `Death` |
+| pickup / drop | `PickingUpItem` / `DroppedItem` |
+| voice | `SendingVoiceMessage` / `ReceivingVoiceMessage` |
+| round | `ServerEvents.RoundStarting` / `RoundEnded` |
+
+### Analogy: a doorbell
+
+`-ing` = the door is still closed, you decide whether to open (`IsAllowed = false`);
+`-ed` = the guest already came in, you just write it down; `ev.Player` is the visitor.
+
+### Put together
+
+**Event + API = automatic reaction.** “Player died (event) → notify the killer (API)”.
+No polling, no timers: the game watches for you.
+
+---

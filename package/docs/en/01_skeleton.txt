@@ -1,0 +1,80 @@
+## Chapter 1 - Plugin skeleton
+
+### What it is
+
+A plugin is a class deriving from `Plugin`. On startup LabAPI scans the plugin folders,
+finds the class, checks the version, loads config and calls `Enable()`.
+
+### Folders
+
+| Path | Purpose |
+| --- | --- |
+| `...\LabAPI\plugins\global\` | global plugins (all ports) |
+| `...\plugins\<port>\` | only that port |
+| `...\plugins\global\bin\` | third-party DLLs used by plugins |
+| `...\configs\<port>\<plugin>\config.yml` | plugin config |
+| `...\configs\<port>\<plugin>\properties.yml` | enable switch |
+| `...\dependencies\global\` | framework-level dependencies |
+
+### Base class
+
+| Member | Meaning |
+| --- | --- |
+| `Name` / `Description` / `Author` | identity shown by `labapi list` |
+| `Version` | defaults to assembly version |
+| `RequiredApiVersion` | required LabAPI version |
+| `Priority` | load order: Highest(64) → Lowest(192) |
+| `Enable()` | subscribe events, start timers |
+| `Disable()` | **unsubscribe symmetrically**, dispose |
+
+### Lifecycle
+
+```
+scan folder -> read properties.yml -> check RequiredApiVersion
+-> sort by Priority -> LoadConfigs() -> Enable() -> PluginsEnabled
+labapi reload <name> re-runs LoadConfigs + Disable/Enable
+```
+
+### Config
+
+`Plugin<TConfig>` auto-loads `Config` from `configs/<port>/<plugin>/config.yml`;
+call `SaveConfig()` after changes. `[Description]` attributes become YAML comments.
+
+### Logging
+
+`Logger.Info / Warn / Error`; alias LabAPI's Logger when `UnityEngine` is imported:
+`using Logger = LabApi.Features.Console.Logger;`
+
+### Analogy: a badge
+
+| Badge | Plugin |
+| --- | --- |
+| name / department | `Name` / `Author` |
+| expiry | `RequiredApiVersion` |
+| clock in / out | `Enable()` / `Disable()` |
+| parameter page | `Config` |
+| queue position | `Priority` |
+
+### Put together
+
+**Badge + parameter page = a plugin the server recognises.**
+No badge: the server never loads you. No parameter page: it runs but cannot be tuned.
+
+### Minimal template
+
+```csharp
+public class MyPlugin : Plugin<MyPlugin.Config>
+{
+    public override string Name => "MyPlugin";
+    public override string Description => "demo";
+    public override string Author => "Me";
+    public override Version RequiredApiVersion => LabApiProperties.CurrentVersion;
+
+    public class Config { public string Welcome { get; set; } = "hi"; }
+
+    public override void Enable() { }
+    public override void Disable() { }
+}
+```
+
+---

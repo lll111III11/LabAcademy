@@ -1,0 +1,21 @@
+LabAPI Course (4 Chapters)
+
+> Companion plugin: `LabAcademy.dll` — install it, then type `learn` in game.
+> Target: SCP:SL 14.2.9 · LabAPI 1.1.7 · .NET Framework 4.8
+
+---
+
+## What the four chapters are about
+
+| Chapter | In one sentence | Analogy |
+| --- | --- | --- |
+| 1. Plugin skeleton | How the server recognises your DLL, reads config and writes logs | A badge |
+| 2. Events | How you get notified when something happens | A doorbell |
+| 3. Core API | What you can do to players, rounds, server and map | Four remotes |
+| 4. Commands | How admins and players call your features | Three radio channels |
+
+**Put together**: the badge (ch.1) gets you in; the doorbell (ch.2) tells you someone arrived;
+the remotes (ch.3) let you act; the radio (ch.4) lets others call you.
+Together they form a plugin people can use and that also acts on its own.
+
+---

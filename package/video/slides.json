@@ -1,0 +1,26 @@
+{
+  "zh": [
+    { "title": "LabAPI 学习模块", "body": "4 章 · 中 / 英 / 俄\nLabAPI 1.1.7 · SCP:SL 14.2.9\n配套插件：LabAcademy.dll" },
+    { "title": "第 1 章 · 插件骨架", "body": "插件 = 一张工牌：Name/Author 是抬头，Enable/Disable 是打卡\n配置 = 工牌背面的参数页（config.yml）\nPriority 决定排队顺序\n模板：Plugin<TConfig> + RequiredApiVersion" },
+    { "title": "第 2 章 · 事件系统", "body": "事件 = 门铃：-ing 是开门前的决定，-ed 是进门后的记录\n可取消：ev.IsAllowed = false\n常用：Joined / Death / PickingUpItem / SendingVoiceMessage\n订阅与退订必须对称" },
+    { "title": "第 3 章 · 核心 API", "body": "四个遥控器：Player 管人，Round 管时钟\nServer 管总闸，Map 管地图\n常用：SendHint / AddItem / TurnOffLights / Warhead.Start\n生成：Pickup.Create / Ragdoll.SpawnRagdoll" },
+    { "title": "第 4 章 · 命令系统", "body": "命令 = 对讲机三个频道：RA / 服务器控制台 / 客户端 ~\nICommand + [CommandHandler(typeof(...))]\n返回 true 绿色成功，false 红色失败\n父子命令：ParentCommand + RegisterCommand" },
+    { "title": "四章合体", "body": "工牌 + 门铃 + 遥控器 + 对讲机 = 一个能用的插件\n安装 LabAcademy.dll\n游戏内输入 learn 查看 4 章\n配套 TXT / MD / 视频见插件站下载" }
+  ],
+  "en": [
+    { "title": "LabAPI Course", "body": "4 chapters · EN / 中文 / Русский\nLabAPI 1.1.7 · SCP:SL 14.2.9\nCompanion plugin: LabAcademy.dll" },
+    { "title": "Chapter 1 · Plugin skeleton", "body": "A plugin is a badge: Name/Author is the header, Enable/Disable is clocking in/out\nConfig is the back page (config.yml)\nPriority decides the queue\nTemplate: Plugin<TConfig> + RequiredApiVersion" },
+    { "title": "Chapter 2 · Events", "body": "Events are doorbells: -ing is the decision before, -ed is the record after\nCancel with ev.IsAllowed = false\nCommon: Joined / Death / PickingUpItem / SendingVoiceMessage\nSubscribe and unsubscribe symmetrically" },
+    { "title": "Chapter 3 · Core API", "body": "Four remotes: Player for people, Round for the clock\nServer for the master switch, Map for the facility\nCommon: SendHint / AddItem / TurnOffLights / Warhead.Start\nSpawn: Pickup.Create / Ragdoll.SpawnRagdoll" },
+    { "title": "Chapter 4 · Commands", "body": "Commands are three radio channels: RA / server console / client ~\nICommand + [CommandHandler(typeof(...))]\nReturn true for green success, false for red failure\nSub-commands: ParentCommand + RegisterCommand" },
+    { "title": "All four together", "body": "Badge + doorbell + remotes + radio = a usable plugin\nInstall LabAcademy.dll\nType learn in game to open the 4 chapters\nTXT / MD / video are on the plugin site" }
+  ],
+  "ru": [
+    { "title": "Курс LabAPI", "body": "4 главы · RU / 中文 / English\nLabAPI 1.1.7 · SCP:SL 14.2.9\nПлагин-компаньон: LabAcademy.dll" },
+    { "title": "Глава 1 · Каркас плагина", "body": "Плагин - это пропуск: Name/Author - шапка, Enable/Disable - вход и выход\nКонфиг - обратная сторона (config.yml)\nPriority определяет очередь\nШаблон: Plugin<TConfig> + RequiredApiVersion" },
+    { "title": "Глава 2 · События", "body": "События - дверной звонок: -ing - решение до, -ed - запись после\nОтмена: ev.IsAllowed = false\nЧасто: Joined / Death / PickingUpItem / SendingVoiceMessage\nПодписка и отписка симметричны" },
+    { "title": "Глава 3 · Основной API", "body": "Четыре пульта: Player - люди, Round - часы\nServer - рубильник, Map - карта\nЧасто: SendHint / AddItem / TurnOffLights / Warhead.Start\nСоздание: Pickup.Create / Ragdoll.SpawnRagdoll" },
+    { "title": "Глава 4 · Команды", "body": "Команды - три радиоканала: RA / консоль сервера / клиент ~\nICommand + [CommandHandler(typeof(...))]\ntrue - зелёный успех, false - красная ошибка\nПодкоманды: ParentCommand + RegisterCommand" },
+    { "title": "Все четыре вместе", "body": "Пропуск + звонок + пульты + рация = рабочий плагин\nУстановите LabAcademy.dll\nВведите learn в игре\nTXT / MD / видео - на сайте плагинов" }
+  ]
+}

@@ -1,0 +1,95 @@
+## Глава 4 - Команды
+
+### Что это
+
+Реализуйте `CommandSystem.ICommand` с `[CommandHandler(typeof(...))]`;
+LabAPI сам сканирует и регистрирует при `Enable()`.
+
+### Три пула
+
+| Атрибут | Вход | Кто |
+| --- | --- | --- |
+| `RemoteAdminCommandHandler` | панель RA | админы |
+| `GameConsoleCommandHandler` | консоль сервера | владелец |
+| `ClientCommandHandler` | клиентская `~` | игроки |
+
+Один класс может нести несколько атрибутов и отвечать везде.
+
+### Шаблон
+
+```csharp
+[CommandHandler(typeof(RemoteAdminCommandHandler))]
+[CommandHandler(typeof(GameConsoleCommandHandler))]
+public class HealCommand : ICommand
+{
+    public string Command => "heal";
+    public string[] Aliases => Array.Empty<string>();
+    public string Description => "heal players";
+
+    public bool Execute(ArraySegment<string> arguments, ICommandSender sender, out string response)
+    {
+        foreach (Player p in Player.ReadyList) p.Heal(p.MaxHealth);
+        response = "healed";
+        return true;   // true = зелёный успех, false = красная ошибка
+    }
+}
+```
+
+### Подкоманды
+
+`ParentCommand` + `RegisterCommand(new SubA())` в конструкторе; дочерние помечайте
+`[CommandHandler(typeof(MyToolsCommand))]`.
+
+### Встроенные команды
+
+`labapi` / `lab`, `labapi list`, `labapi reload <имя|all>`, `labapi reloadcommands`.
+
+### Аналогия: три радиоканала
+
+RA — канал админов; консоль сервера — канал эксплуатации; клиентская `~` — полевой канал.
+`[CommandHandler]` выбирает, какой канал вы слушаете.
+
+### Вместе
+
+**Команда + API = админ-инструмент**: `heal Alice` → найти игрока, лечить (API) → зелёный успех.
+
+---
+
+## Все четыре вместе
+
+```csharp
+public class HelloPlugin : Plugin<HelloPlugin.Config>
+{
+    public override string Name => "HelloPlugin";
+    public override string Description => "combined demo";
+    public override string Author => "Me";
+    public override Version RequiredApiVersion => LabApiProperties.CurrentVersion;
+
+    public class Config { public string Welcome { get; set; } = "Добро пожаловать!"; }
+
+    public override void Enable() => PlayerEvents.Joined += OnJoined;
+    public override void Disable() => PlayerEvents.Joined -= OnJoined;
+
+    private void OnJoined(PlayerJoinedEventArgs ev)
+    {
+        ev.Player.SendHint(Config.Welcome, 5f);
+        ev.Player.AddItem(ItemType.Radio);
+    }
+}
+
+[CommandHandler(typeof(GameConsoleCommandHandler))]
+public class WelcomeCommand : ICommand
+{
+    public string Command => "welcome";
+    public string[] Aliases => Array.Empty<string>();
+    public string Description => "welcome everyone";
+    public bool Execute(ArraySegment<string> arguments, ICommandSender sender, out string response)
+    {
+        foreach (Player p in Player.ReadyList) p.SendHint("Добро пожаловать!", 5f);
+        response = "sent";
+        return true;
+    }
+}
+```
+
+Пропуск (гл.1) + звонок (гл.2) + пульты (гл.3) + рация (гл.4).

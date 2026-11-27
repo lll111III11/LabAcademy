@@ -1,0 +1,95 @@
+## Chapter 4 - Commands
+
+### What it is
+
+Implement `CommandSystem.ICommand` with `[CommandHandler(typeof(...))]`;
+LabAPI scans and registers automatically on `Enable()`.
+
+### Three pools
+
+| Attribute | Entry | Who |
+| --- | --- | --- |
+| `RemoteAdminCommandHandler` | RA panel | admins |
+| `GameConsoleCommandHandler` | server console | owner / ops |
+| `ClientCommandHandler` | client `~` console | players |
+
+One class can carry several attributes and answer in all three places.
+
+### Template
+
+```csharp
+[CommandHandler(typeof(RemoteAdminCommandHandler))]
+[CommandHandler(typeof(GameConsoleCommandHandler))]
+public class HealCommand : ICommand
+{
+    public string Command => "heal";
+    public string[] Aliases => Array.Empty<string>();
+    public string Description => "heal players";
+
+    public bool Execute(ArraySegment<string> arguments, ICommandSender sender, out string response)
+    {
+        foreach (Player p in Player.ReadyList) p.Heal(p.MaxHealth);
+        response = "healed";
+        return true;   // true = green success, false = red failure
+    }
+}
+```
+
+### Sub-commands
+
+`ParentCommand` + `RegisterCommand(new SubA())` in the constructor; annotate children with
+`[CommandHandler(typeof(MyToolsCommand))]`.
+
+### Built-in commands
+
+`labapi` / `lab`, `labapi list`, `labapi reload <name|all>`, `labapi reloadcommands`.
+
+### Analogy: three radio channels
+
+RA = admin channel; server console = ops channel; client `~` = field channel.
+`[CommandHandler]` chooses which channel you listen on.
+
+### Put together
+
+**Command + API = admin tool**: `heal Alice` → find player, heal (API) → green success.
+
+---
+
+## All four together
+
+```csharp
+public class HelloPlugin : Plugin<HelloPlugin.Config>
+{
+    public override string Name => "HelloPlugin";
+    public override string Description => "combined demo";
+    public override string Author => "Me";
+    public override Version RequiredApiVersion => LabApiProperties.CurrentVersion;
+
+    public class Config { public string Welcome { get; set; } = "Welcome!"; }
+
+    public override void Enable() => PlayerEvents.Joined += OnJoined;
+    public override void Disable() => PlayerEvents.Joined -= OnJoined;
+
+    private void OnJoined(PlayerJoinedEventArgs ev)
+    {
+        ev.Player.SendHint(Config.Welcome, 5f);
+        ev.Player.AddItem(ItemType.Radio);
+    }
+}
+
+[CommandHandler(typeof(GameConsoleCommandHandler))]
+public class WelcomeCommand : ICommand
+{
+    public string Command => "welcome";
+    public string[] Aliases => Array.Empty<string>();
+    public string Description => "welcome everyone";
+    public bool Execute(ArraySegment<string> arguments, ICommandSender sender, out string response)
+    {
+        foreach (Player p in Player.ReadyList) p.SendHint("Welcome!", 5f);
+        response = "sent";
+        return true;
+    }
+}
+```
+
+Badge (ch.1) + doorbell (ch.2) + remotes (ch.3) + radio (ch.4).

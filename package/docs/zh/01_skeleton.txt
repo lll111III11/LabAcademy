@@ -1,0 +1,97 @@
+## 第 1 章 · 插件骨架（总览与插件结构）
+
+### 1.1 它是什么
+
+插件就是一个继承 `Plugin` 的类。LabAPI 在服务器启动时扫描插件目录里的 DLL，
+找到这个类、检查版本、读配置、调用 `Enable()`，你的代码就开始工作了。
+
+### 1.2 目录结构
+
+| 路径 | 作用 |
+| --- | --- |
+| `%APPDATA%\SCP Secret Laboratory\LabAPI\plugins\global\` | 全局插件，所有端口都加载 |
+| `...\plugins\<端口>\` | 只对指定端口生效 |
+| `...\plugins\global\bin\` | 插件自带的第三方 DLL（0Harmony 除外） |
+| `...\configs\<端口>\<插件名>\config.yml` | 插件配置 |
+| `...\configs\<端口>\<插件名>\properties.yml` | 启用开关（IsEnabled） |
+| `...\dependencies\global\` | 框架级依赖（例如 Exiled.API） |
+
+### 1.3 基类关键成员
+
+| 成员 | 含义 |
+| --- | --- |
+| `Name` / `Description` / `Author` | 插件身份，`labapi list` 里显示 |
+| `Version` | 默认取程序集版本 |
+| `RequiredApiVersion` | 要求的 LabAPI 版本；主版本不符默认拒载 |
+| `Priority` | 加载顺序：Highest(64) → High(96) → Medium(128) → Low(160) → Lowest(192) |
+| `Enable()` | 订阅事件、启动计时器、初始化 |
+| `Disable()` | **对称退订**、销毁计时器、释放资源 |
+
+### 1.4 生命周期（时序）
+
+```
+扫描 plugins 目录
+  → 读 properties.yml（IsEnabled）
+  → 校验 RequiredApiVersion
+  → 按 Priority 排序实例化
+  → LoadConfigs() 读 config.yml
+  → 全部 Enable()
+  → 触发 ServerEvents.PluginsEnabled
+换图 / 重开局不重载插件；控制台 labapi reload <插件名> 可热重载
+```
+
+### 1.5 配置系统
+
+继承 `Plugin<TConfig>` 后，`Config` 属性会自动从
+`configs/<端口>/<插件名>/config.yml` 读取；改完调用 `SaveConfig()` 写回。
+配置类就是普通 POCO，属性上加 `[Description("说明")]` 会变成 YAML 注释。
+
+### 1.6 权限与日志
+
+- 权限：`player.HasPermission("myplugin.cmd")`；`permissions.yml` 的 UserGroup 里写权限字符串。
+- 日志：`Logger.Info / Warn / Error / Debug`；
+  同时 `using UnityEngine` 时会二义性，用 `using Logger = LabApi.Features.Console.Logger;`。
+
+### 1.7 类比：工牌
+
+| 工牌 | 插件 |
+| --- | --- |
+| 姓名 / 部门 | `Name` / `Author` |
+| 有效期 | `RequiredApiVersion`（版本不符进不来） |
+| 上下班打卡 | `Enable()` / `Disable()` |
+| 背面的参数页 | `Config` |
+| 排队顺序 | `Priority` |
+
+### 1.8 组合起来像什么
+
+**工牌 + 参数页 = 一个能被服务器识别的插件**。
+只有工牌没有参数页，插件能跑但不能调；只有参数页没有工牌，服务器根本不认。
+
+### 1.9 最小可编译模板
+
+```csharp
+using System;
+using LabApi.Features;
+using LabApi.Loader.Features.Plugins;
+
+public class MyPlugin : Plugin<MyPlugin.Config>
+{
+    public override string Name => "MyPlugin";
+    public override string Description => "示例插件";
+    public override string Author => "Me";
+    public override Version RequiredApiVersion => LabApiProperties.CurrentVersion;
+
+    public class Config
+    {
+        [System.ComponentModel.Description("欢迎语")]
+        public string Welcome { get; set; } = "欢迎!";
+    }
+
+    public override void Enable() { }
+    public override void Disable() { }
+}
+```
+
+编译：目标框架 `net48`，引用 `LabApi.dll` + `Assembly-CSharp.dll`（都在服务器 `SCPSL_Data\Managed`）。
+
+---

@@ -1,0 +1,80 @@
+## Глава 1 - Каркас плагина
+
+### Что это
+
+Плагин — класс, наследующий `Plugin`. При запуске LabAPI сканирует папки плагинов,
+находит класс, проверяет версию, читает конфиг и вызывает `Enable()`.
+
+### Папки
+
+| Путь | Назначение |
+| --- | --- |
+| `...\LabAPI\plugins\global\` | глобальные плагины (все порты) |
+| `...\plugins\<порт>\` | только этот порт |
+| `...\plugins\global\bin\` | сторонние DLL плагина |
+| `...\configs\<порт>\<плагин>\config.yml` | конфиг |
+| `...\configs\<порт>\<плагин>\properties.yml` | переключатель IsEnabled |
+| `...\dependencies\global\` | зависимости уровня фреймворка |
+
+### Базовый класс
+
+| Член | Значение |
+| --- | --- |
+| `Name` / `Description` / `Author` | идентичность для `labapi list` |
+| `Version` | по умолчанию версия сборки |
+| `RequiredApiVersion` | требуемая версия LabAPI |
+| `Priority` | порядок загрузки: Highest(64) → Lowest(192) |
+| `Enable()` | подписка на события, запуск таймеров |
+| `Disable()` | **симметричная отписка**, освобождение ресурсов |
+
+### Жизненный цикл
+
+```
+сканирование -> properties.yml -> проверка RequiredApiVersion
+-> сортировка по Priority -> LoadConfigs() -> Enable() -> PluginsEnabled
+labapi reload <имя> повторяет LoadConfigs + Disable/Enable
+```
+
+### Конфиг
+
+`Plugin<TConfig>` автоматически читает `Config` из `configs/<порт>/<плагин>/config.yml`;
+после изменений вызывайте `SaveConfig()`. Атрибут `[Description]` становится комментарием YAML.
+
+### Логи
+
+`Logger.Info / Warn / Error`; при импорте `UnityEngine` используйте псевдоним:
+`using Logger = LabApi.Features.Console.Logger;`
+
+### Аналогия: пропуск
+
+| Пропуск | Плагин |
+| --- | --- |
+| имя / отдел | `Name` / `Author` |
+| срок действия | `RequiredApiVersion` |
+| вход / выход | `Enable()` / `Disable()` |
+| страница параметров | `Config` |
+| место в очереди | `Priority` |
+
+### Вместе
+
+**Пропуск + страница параметров = плагин, который узнаёт сервер.**
+Без пропуска сервер не загрузит; без параметров плагин работает, но его нельзя настроить.
+
+### Минимальный шаблон
+
+```csharp
+public class MyPlugin : Plugin<MyPlugin.Config>
+{
+    public override string Name => "MyPlugin";
+    public override string Description => "demo";
+    public override string Author => "Me";
+    public override Version RequiredApiVersion => LabApiProperties.CurrentVersion;
+
+    public class Config { public string Welcome { get; set; } = "hi"; }
+
+    public override void Enable() { }
+    public override void Disable() { }
+}
+```
+
+---

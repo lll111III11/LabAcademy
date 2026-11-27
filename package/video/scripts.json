@@ -1,0 +1,26 @@
+{
+  "zh": [
+    "欢迎来到 LabAPI 学习模块。这套课程一共四章：插件骨架、事件系统、核心 API、命令系统。",
+    "第一章，插件骨架。插件就像一张工牌：名字和作者是抬头，Enable 和 Disable 是上下班打卡，配置是背面的参数页，优先级决定排队顺序。",
+    "第二章，事件系统。事件就像门铃：带 ing 的事件是开门前的决定，可以取消；带 ed 的事件是客人进门后的记录。",
+    "第三章，核心 API。Player、Round、Server、Map 就是四个遥控器：管人、管回合时钟、管总闸、管地图。",
+    "第四章，命令系统。命令像对讲机的三个频道：RA 面板、服务器控制台、客户端控制台，同一个类可以同时守在三个频道。",
+    "四章合起来，就是一个能被人使用、也会自己干活的插件。安装 LabAcademy 插件后，在游戏里输入 learn 就能查看全部内容。"
+  ],
+  "en": [
+    "Welcome to the LabAPI course. Four chapters: the plugin skeleton, events, the core API, and commands.",
+    "Chapter one, the plugin skeleton. A plugin is a badge: name and author are the header, enable and disable are clocking in and out, config is the back page, and priority decides your place in the queue.",
+    "Chapter two, events. Events are doorbells: ing events happen before the action and can be cancelled; ed events happen after and are just a record.",
+    "Chapter three, the core API. Player, Round, Server and Map are four remotes: people, the match clock, the master switch, and the map.",
+    "Chapter four, commands. Commands are three radio channels: the RA panel, the server console, and the client console. One class can listen on all three.",
+    "Together they form a plugin people can use and that also acts on its own. Install LabAcademy, then type learn in game."
+  ],
+  "ru": [
+    "Добро пожаловать в курс LabAPI. Четыре главы: каркас плагина, события, основной API и команды.",
+    "Глава первая, каркас плагина. Плагин похож на пропуск: имя и автор — шапка, Enable и Disable — вход и выход, конфиг — страница параметров, приоритет — место в очереди.",
+    "Глава вторая, события. События — это дверной звонок: события с ing происходят до действия и их можно отменить; события с ed — уже после, это просто запись.",
+    "Глава третья, основной API. Player, Round, Server и Map — четыре пульта: люди, часы матча, главный рубильник и карта.",
+    "Глава четвёртая, команды. Команды — три радиоканала: панель RA, консоль сервера и клиентская консоль. Один класс может слушать все три.",
+    "Вместе получается плагин, которым пользуются и который работает сам. Установите LabAcademy и введите learn в игре."
+  ]
+}
