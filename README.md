@@ -58,9 +58,9 @@ Release 里的 `LabAcademy-Package-1.1.0.zip` 含：
 
 ## 视频 / Videos
 
-- 6 段（入门 4 章）：总览 + 4 章 + 四章合体，随配音自动翻页
-- 配音：Google Translate TTS（zh-CN / en / ru）
-- 画面：PowerPoint 生成，深色星空底 + 青色强调条
+- 24 段：总览 + 4 章 + 四章合体 + 进阶导览 + 17 篇进阶，随配音自动翻页
+- 配音：Microsoft Edge 神经语音（zh-CN-Yunjian / en-US-Guy / ru-RU-Dmitry），磁性男声、语速略慢
+- 画面：PowerPoint 生成，石墨黑底 + 钢青细线，1080p 30fps
 - 分镜与配音稿：`package/video/scripts.json`、`slides.json`
 
 ## 依赖 / Requirements

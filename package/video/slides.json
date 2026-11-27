@@ -1,26 +1,296 @@
 {
   "zh": [
-    { "title": "LabAPI 学习模块", "body": "4 章 · 中 / 英 / 俄\nLabAPI 1.1.7 · SCP:SL 14.2.9\n配套插件：LabAcademy.dll" },
-    { "title": "第 1 章 · 插件骨架", "body": "插件 = 一张工牌：Name/Author 是抬头，Enable/Disable 是打卡\n配置 = 工牌背面的参数页（config.yml）\nPriority 决定排队顺序\n模板：Plugin<TConfig> + RequiredApiVersion" },
-    { "title": "第 2 章 · 事件系统", "body": "事件 = 门铃：-ing 是开门前的决定，-ed 是进门后的记录\n可取消：ev.IsAllowed = false\n常用：Joined / Death / PickingUpItem / SendingVoiceMessage\n订阅与退订必须对称" },
-    { "title": "第 3 章 · 核心 API", "body": "四个遥控器：Player 管人，Round 管时钟\nServer 管总闸，Map 管地图\n常用：SendHint / AddItem / TurnOffLights / Warhead.Start\n生成：Pickup.Create / Ragdoll.SpawnRagdoll" },
-    { "title": "第 4 章 · 命令系统", "body": "命令 = 对讲机三个频道：RA / 服务器控制台 / 客户端 ~\nICommand + [CommandHandler(typeof(...))]\n返回 true 绿色成功，false 红色失败\n父子命令：ParentCommand + RegisterCommand" },
-    { "title": "四章合体", "body": "工牌 + 门铃 + 遥控器 + 对讲机 = 一个能用的插件\n安装 LabAcademy.dll\n游戏内输入 learn 查看 4 章\n配套 TXT / MD / 视频见插件站下载" }
+    {
+      "title": "LabAPI 学习模块",
+      "body": "4 章入门 · 17 篇进阶 · 中 / 英 / 俄\nLabAPI 1.1.7 · SCP:SL 14.2.9\n配套插件：LabAcademy.dll"
+    },
+    {
+      "title": "第 1 章 · 插件骨架",
+      "body": "插件 = 一张工牌：Name/Author 是抬头，Enable/Disable 是打卡\n配置 = 工牌背面的参数页（config.yml）\nPriority 决定排队顺序\n模板：Plugin<TConfig> + RequiredApiVersion"
+    },
+    {
+      "title": "第 2 章 · 事件系统",
+      "body": "事件 = 门铃：-ing 是开门前的决定，-ed 是进门后的记录\n可取消：ev.IsAllowed = false\n常用：Joined / Death / PickingUpItem / SendingVoiceMessage\n订阅与退订必须对称"
+    },
+    {
+      "title": "第 3 章 · 核心 API",
+      "body": "四个遥控器：Player 管人，Round 管时钟\nServer 管总闸，Map 管地图\n常用：SendHint / AddItem / TurnOffLights / Warhead.Start\n生成：Pickup.Create / Ragdoll.SpawnRagdoll"
+    },
+    {
+      "title": "第 4 章 · 命令系统",
+      "body": "命令 = 对讲机三个频道：RA / 服务器控制台 / 客户端 ~\nICommand + [CommandHandler(typeof(...))]\n返回 true 绿色成功，false 红色失败\n父子命令：ParentCommand + RegisterCommand"
+    },
+    {
+      "title": "四章合体",
+      "body": "工牌 + 门铃 + 遥控器 + 对讲机 = 一个能用的插件\n安装 LabAcademy.dll，游戏内输入 learn\n接下来：17 篇进阶专题"
+    },
+    {
+      "title": "进阶篇 · 17 个专题",
+      "body": "从 RA 面板到 Harmony 补丁，一篇解决一个问题\n游戏内：learn adv 查看目录，learn adv 1…17 看摘要\n长文：docs/zh/advanced/"
+    },
+    {
+      "title": "01 · RA 面板与 CommandSystem",
+      "body": "RA 界面逻辑、三类命令池与自定义面板扩展点。\nlearn adv 1 · docs/zh/advanced/06_RA_CommandSystem.txt"
+    },
+    {
+      "title": "02 · 游戏本体关键系统速查",
+      "body": "31 个角色命名空间与关键系统地图，按功能分组。\nlearn adv 2 · docs/zh/advanced/08_GameSystems.txt"
+    },
+    {
+      "title": "03 · 完整示例插件源码",
+      "body": "覆盖第 1–4 章全部写法、实测可编译的完整插件。\nlearn adv 3 · docs/zh/advanced/09_ExamplePlugin.txt"
+    },
+    {
+      "title": "04 · 官方源码与官方示例",
+      "body": "LabAPI-master 目录结构、示例清单与版本对照。\nlearn adv 4 · docs/zh/advanced/10_OfficialSource.txt"
+    },
+    {
+      "title": "05 · 架构与命名详解",
+      "body": "ID 系统、命名规律、属性语义、枚举词典。\nlearn adv 5 · docs/zh/advanced/11_ArchitectureNaming.txt"
+    },
+    {
+      "title": "06 · 自定义 UI 全攻略",
+      "body": "ServerSpecificSettings 四条服务端 UI 路线。\nlearn adv 6 · docs/zh/advanced/12_CustomUI.txt"
+    },
+    {
+      "title": "07 · 显示系统全攻略",
+      "body": "地图生成 / 广播 / 屏幕文字 / 动态挂载四大通道。\nlearn adv 7 · docs/zh/advanced/13_DisplaySystem.txt"
+    },
+    {
+      "title": "08 · 全量能力清单",
+      "body": "游戏本体约 170 个原生事件全表与能力矩阵。\nlearn adv 8 · docs/zh/advanced/14_CapabilityList.txt"
+    },
+    {
+      "title": "09 · 光源·物体·人物系统",
+      "body": "灯光、系统名称、物体、人物刷新、装备与设置。\nlearn adv 9 · docs/zh/advanced/15_LightObjectCharacter.txt"
+    },
+    {
+      "title": "10 · 更多机制详解",
+      "body": "成就、帧循环等零散但有用的机制合集。\nlearn adv 10 · docs/zh/advanced/16a_MoreMechanics.txt"
+    },
+    {
+      "title": "11 · 核心机制详解",
+      "body": "扣血加血、隔离区、穿透判断、096 锁定。\nlearn adv 11 · docs/zh/advanced/16b_CoreMechanics.txt"
+    },
+    {
+      "title": "12 · UI 系统 FullModSquad 实战",
+      "body": "TextToy 3D 独立面板方案与四代路线取舍。\nlearn adv 12 · docs/zh/advanced/17a_UI_FullModSquad.txt"
+    },
+    {
+      "title": "13 · 物品与钥匙卡系统",
+      "body": "门权限位、配装、武器配件、护甲计算。\nlearn adv 13 · docs/zh/advanced/17b_ItemsKeycards.txt"
+    },
+    {
+      "title": "14 · 物品生成规则",
+      "body": "ItemSpawnpointBase 生成机制与社区插件对照。\nlearn adv 14 · docs/zh/advanced/20_ItemSpawnRules.txt"
+    },
+    {
+      "title": "15 · UI 系统权威参考",
+      "body": "以源码行号为准的 UI 核对基准，冲突以它为准。\nlearn adv 15 · docs/zh/advanced/21_UI_Authority.txt"
+    },
+    {
+      "title": "16 · 完整性校验报告",
+      "body": "第 1 批：对 12/13/17 三份 UI 文档逐条源码核对。\nlearn adv 16 · docs/zh/advanced/22_IntegrityReport.txt"
+    },
+    {
+      "title": "17 · Harmony 补丁全攻略",
+      "body": "0Harmony 2.2.2 补丁写法、优先级与卸载。\nlearn adv 17 · docs/zh/advanced/23_Harmony.txt"
+    }
   ],
   "en": [
-    { "title": "LabAPI Course", "body": "4 chapters · EN / 中文 / Русский\nLabAPI 1.1.7 · SCP:SL 14.2.9\nCompanion plugin: LabAcademy.dll" },
-    { "title": "Chapter 1 · Plugin skeleton", "body": "A plugin is a badge: Name/Author is the header, Enable/Disable is clocking in/out\nConfig is the back page (config.yml)\nPriority decides the queue\nTemplate: Plugin<TConfig> + RequiredApiVersion" },
-    { "title": "Chapter 2 · Events", "body": "Events are doorbells: -ing is the decision before, -ed is the record after\nCancel with ev.IsAllowed = false\nCommon: Joined / Death / PickingUpItem / SendingVoiceMessage\nSubscribe and unsubscribe symmetrically" },
-    { "title": "Chapter 3 · Core API", "body": "Four remotes: Player for people, Round for the clock\nServer for the master switch, Map for the facility\nCommon: SendHint / AddItem / TurnOffLights / Warhead.Start\nSpawn: Pickup.Create / Ragdoll.SpawnRagdoll" },
-    { "title": "Chapter 4 · Commands", "body": "Commands are three radio channels: RA / server console / client ~\nICommand + [CommandHandler(typeof(...))]\nReturn true for green success, false for red failure\nSub-commands: ParentCommand + RegisterCommand" },
-    { "title": "All four together", "body": "Badge + doorbell + remotes + radio = a usable plugin\nInstall LabAcademy.dll\nType learn in game to open the 4 chapters\nTXT / MD / video are on the plugin site" }
+    {
+      "title": "LabAPI Learning Module",
+      "body": "4 chapters · 17 advanced topics · EN / 中文 / Русский\nLabAPI 1.1.7 · SCP:SL 14.2.9\nCompanion plugin: LabAcademy.dll"
+    },
+    {
+      "title": "Chapter 1 · Plugin skeleton",
+      "body": "A plugin is a badge: Name/Author is the header, Enable/Disable is clocking in/out\nConfig is the back page (config.yml)\nPriority decides the queue\nTemplate: Plugin<TConfig> + RequiredApiVersion"
+    },
+    {
+      "title": "Chapter 2 · Events",
+      "body": "Events are doorbells: -ing is the decision before, -ed is the record after\nCancel with ev.IsAllowed = false\nCommon: Joined / Death / PickingUpItem / SendingVoiceMessage\nSubscribe and unsubscribe symmetrically"
+    },
+    {
+      "title": "Chapter 3 · Core API",
+      "body": "Four remotes: Player for people, Round for the clock\nServer for the master switch, Map for the facility\nCommon: SendHint / AddItem / TurnOffLights / Warhead.Start\nSpawn: Pickup.Create / Ragdoll.SpawnRagdoll"
+    },
+    {
+      "title": "Chapter 4 · Commands",
+      "body": "Commands are three radio channels: RA / server console / client ~\nICommand + [CommandHandler(typeof(...))]\nReturn true for green success, false for red failure\nSub-commands: ParentCommand + RegisterCommand"
+    },
+    {
+      "title": "All four together",
+      "body": "Badge + doorbell + remotes + radio = a usable plugin\nInstall LabAcademy.dll, then type learn in game\nNext: 17 advanced topics"
+    },
+    {
+      "title": "Advanced · 17 topics",
+      "body": "From the RA panel to Harmony patches — one problem per article\nIn game: learn adv for the list, learn adv 1…17 for summaries\nLong reads: docs/zh/advanced/"
+    },
+    {
+      "title": "01 · RA panel & CommandSystem",
+      "body": "RA UI logic, three command pools and custom panel extension points.\nlearn adv 1 · docs/en/advanced-index.txt"
+    },
+    {
+      "title": "02 · Core game systems map",
+      "body": "31 role namespaces plus a functional map of key systems.\nlearn adv 2 · docs/en/advanced-index.txt"
+    },
+    {
+      "title": "03 · Full example plugin",
+      "body": "A compilable plugin covering every pattern from chapters 1-4.\nlearn adv 3 · docs/en/advanced-index.txt"
+    },
+    {
+      "title": "04 · Official source & samples",
+      "body": "LabAPI-master layout, sample index and version matching.\nlearn adv 4 · docs/en/advanced-index.txt"
+    },
+    {
+      "title": "05 · Architecture & naming",
+      "body": "ID system, naming rules, attribute semantics, enum dictionary.\nlearn adv 5 · docs/en/advanced-index.txt"
+    },
+    {
+      "title": "06 · Custom UI guide",
+      "body": "Four server-side UI routes built on ServerSpecificSettings.\nlearn adv 6 · docs/en/advanced-index.txt"
+    },
+    {
+      "title": "07 · Display system guide",
+      "body": "Map gen / broadcast / screen text / dynamic attachment.\nlearn adv 7 · docs/en/advanced-index.txt"
+    },
+    {
+      "title": "08 · Full capability list",
+      "body": "About 170 native game events and a capability matrix.\nlearn adv 8 · docs/en/advanced-index.txt"
+    },
+    {
+      "title": "09 · Light, object & character",
+      "body": "Lights, names, objects, respawn, equipment and settings.\nlearn adv 9 · docs/en/advanced-index.txt"
+    },
+    {
+      "title": "10 · More mechanics",
+      "body": "Achievements, frame loop and other small but useful mechanics.\nlearn adv 10 · docs/en/advanced-index.txt"
+    },
+    {
+      "title": "11 · Core mechanics",
+      "body": "Damage/heal, containment, penetration checks, SCP-096 lock.\nlearn adv 11 · docs/en/advanced-index.txt"
+    },
+    {
+      "title": "12 · UI in FullModSquad",
+      "body": "TextToy 3D panel approach and trade-offs across four generations.\nlearn adv 12 · docs/en/advanced-index.txt"
+    },
+    {
+      "title": "13 · Items & keycards",
+      "body": "Door permission flags, loadouts, attachments, armor math.\nlearn adv 13 · docs/en/advanced-index.txt"
+    },
+    {
+      "title": "14 · Item spawn rules",
+      "body": "ItemSpawnpointBase spawning and comparison with community plugins.\nlearn adv 14 · docs/en/advanced-index.txt"
+    },
+    {
+      "title": "15 · UI authority reference",
+      "body": "Source-line verified UI reference; wins any conflict.\nlearn adv 15 · docs/en/advanced-index.txt"
+    },
+    {
+      "title": "16 · Integrity report",
+      "body": "Batch 1: source-verified review of UI docs 12/13/17.\nlearn adv 16 · docs/en/advanced-index.txt"
+    },
+    {
+      "title": "17 · Harmony patching",
+      "body": "0Harmony 2.2.2 patching, priority and unpatching.\nlearn adv 17 · docs/en/advanced-index.txt"
+    }
   ],
   "ru": [
-    { "title": "Курс LabAPI", "body": "4 главы · RU / 中文 / English\nLabAPI 1.1.7 · SCP:SL 14.2.9\nПлагин-компаньон: LabAcademy.dll" },
-    { "title": "Глава 1 · Каркас плагина", "body": "Плагин - это пропуск: Name/Author - шапка, Enable/Disable - вход и выход\nКонфиг - обратная сторона (config.yml)\nPriority определяет очередь\nШаблон: Plugin<TConfig> + RequiredApiVersion" },
-    { "title": "Глава 2 · События", "body": "События - дверной звонок: -ing - решение до, -ed - запись после\nОтмена: ev.IsAllowed = false\nЧасто: Joined / Death / PickingUpItem / SendingVoiceMessage\nПодписка и отписка симметричны" },
-    { "title": "Глава 3 · Основной API", "body": "Четыре пульта: Player - люди, Round - часы\nServer - рубильник, Map - карта\nЧасто: SendHint / AddItem / TurnOffLights / Warhead.Start\nСоздание: Pickup.Create / Ragdoll.SpawnRagdoll" },
-    { "title": "Глава 4 · Команды", "body": "Команды - три радиоканала: RA / консоль сервера / клиент ~\nICommand + [CommandHandler(typeof(...))]\ntrue - зелёный успех, false - красная ошибка\nПодкоманды: ParentCommand + RegisterCommand" },
-    { "title": "Все четыре вместе", "body": "Пропуск + звонок + пульты + рация = рабочий плагин\nУстановите LabAcademy.dll\nВведите learn в игре\nTXT / MD / видео - на сайте плагинов" }
+    {
+      "title": "Учебный модуль LabAPI",
+      "body": "4 главы · 17 продвинутых тем · RU / 中文 / English\nLabAPI 1.1.7 · SCP:SL 14.2.9\nПлагин-компаньон: LabAcademy.dll"
+    },
+    {
+      "title": "Глава 1 · Каркас плагина",
+      "body": "Плагин - это пропуск: Name/Author - шапка, Enable/Disable - вход и выход\nКонфиг - обратная сторона (config.yml)\nPriority определяет очередь\nШаблон: Plugin<TConfig> + RequiredApiVersion"
+    },
+    {
+      "title": "Глава 2 · События",
+      "body": "События - дверной звонок: -ing - решение до, -ed - запись после\nОтмена: ev.IsAllowed = false\nЧасто: Joined / Death / PickingUpItem / SendingVoiceMessage\nПодписка и отписка симметричны"
+    },
+    {
+      "title": "Глава 3 · Основной API",
+      "body": "Четыре пульта: Player - люди, Round - часы\nServer - рубильник, Map - карта\nЧасто: SendHint / AddItem / TurnOffLights / Warhead.Start\nСоздание: Pickup.Create / Ragdoll.SpawnRagdoll"
+    },
+    {
+      "title": "Глава 4 · Команды",
+      "body": "Команды - три радиоканала: RA / консоль сервера / клиент ~\nICommand + [CommandHandler(typeof(...))]\ntrue - зелёный успех, false - красная ошибка\nПодкоманды: ParentCommand + RegisterCommand"
+    },
+    {
+      "title": "Все четыре вместе",
+      "body": "Пропуск + звонок + пульты + рация = рабочий плагин\nУстановите LabAcademy.dll и введите learn в игре\nДалее: 17 продвинутых тем"
+    },
+    {
+      "title": "Продвинутое · 17 тем",
+      "body": "От панели RA до патчей Harmony — одна статья, одна задача\nВ игре: learn adv - список, learn adv 1…17 - краткое содержание\nПолные тексты: docs/zh/advanced/"
+    },
+    {
+      "title": "01 · Панель RA и CommandSystem",
+      "body": "Логика интерфейса RA, три пула команд и точки расширения панелей.\nlearn adv 1 · docs/ru/advanced-index.txt"
+    },
+    {
+      "title": "02 · Карта ключевых систем",
+      "body": "31 пространство имён ролей и карта ключевых систем по функциям.\nlearn adv 2 · docs/ru/advanced-index.txt"
+    },
+    {
+      "title": "03 · Полный пример плагина",
+      "body": "Компилируемый плагин, покрывающий все приёмы глав 1-4.\nlearn adv 3 · docs/ru/advanced-index.txt"
+    },
+    {
+      "title": "04 · Официальный код и примеры",
+      "body": "Структура LabAPI-master, список примеров и сверка версий.\nlearn adv 4 · docs/ru/advanced-index.txt"
+    },
+    {
+      "title": "05 · Архитектура и имена",
+      "body": "Система ID, правила имён, семантика атрибутов, словарь перечислений.\nlearn adv 5 · docs/ru/advanced-index.txt"
+    },
+    {
+      "title": "06 · Гайд по своему UI",
+      "body": "Четыре серверных маршрута UI на ServerSpecificSettings.\nlearn adv 6 · docs/ru/advanced-index.txt"
+    },
+    {
+      "title": "07 · Система отображения",
+      "body": "Генерация карты / broadcast / текст на экране / динамическое крепление.\nlearn adv 7 · docs/ru/advanced-index.txt"
+    },
+    {
+      "title": "08 · Полный список возможностей",
+      "body": "Около 170 нативных событий игры и матрица возможностей.\nlearn adv 8 · docs/ru/advanced-index.txt"
+    },
+    {
+      "title": "09 · Свет, объекты, персонажи",
+      "body": "Свет, имена, объекты, респавн, снаряжение и настройки.\nlearn adv 9 · docs/ru/advanced-index.txt"
+    },
+    {
+      "title": "10 · Другие механики",
+      "body": "Достижения, цикл кадров и прочие мелкие полезные механики.\nlearn adv 10 · docs/ru/advanced-index.txt"
+    },
+    {
+      "title": "11 · Ключевые механики",
+      "body": "Урон/лечение, изоляция, проверка пробития, блокировка SCP-096.\nlearn adv 11 · docs/ru/advanced-index.txt"
+    },
+    {
+      "title": "12 · UI в FullModSquad",
+      "body": "Подход TextToy 3D и компромиссы четырёх поколений.\nlearn adv 12 · docs/ru/advanced-index.txt"
+    },
+    {
+      "title": "13 · Предметы и ключ-карты",
+      "body": "Флаги доступа дверей, снаряжение, обвесы, расчёт брони.\nlearn adv 13 · docs/ru/advanced-index.txt"
+    },
+    {
+      "title": "14 · Правила спавна предметов",
+      "body": "Спавн через ItemSpawnpointBase и сравнение с плагинами сообщества.\nlearn adv 14 · docs/ru/advanced-index.txt"
+    },
+    {
+      "title": "15 · Эталонный справочник UI",
+      "body": "Проверенный по строкам исходников UI-справочник; при конфликте главный.\nlearn adv 15 · docs/ru/advanced-index.txt"
+    },
+    {
+      "title": "16 · Отчёт целостности",
+      "body": "Партия 1: построчная сверка UI-документов 12/13/17 с исходниками.\nlearn adv 16 · docs/ru/advanced-index.txt"
+    },
+    {
+      "title": "17 · Harmony-патчи",
+      "body": "Патчи 0Harmony 2.2.2, приоритеты и снятие.\nlearn adv 17 · docs/ru/advanced-index.txt"
+    }
   ]
 }
