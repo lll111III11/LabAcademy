@@ -1,6 +1,10 @@
 bin/
 obj/
 package/video/audio/
+package/video/audio-mega/
+package/video/mega/
+package/video/preview-*/
 package/video/durations.json
+package/video/mega-durations.json
 *.zip
 .vs/

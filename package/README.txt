@@ -55,6 +55,12 @@ SCP:SL 14.2.9 · LabAPI 1.1.7 · .NET Framework 4.8
   画面：PowerPoint 生成（石墨黑底 + 钢青细线 + 进度条），随配音自动翻页。
   脚本与分镜：video/scripts.json、video/slides.json（可自行重录替换）。
 
+  另有大合集 Mega（插件站 Release 的独立资产，不在本 zip 内）：
+  LabAcademy-Mega-zh / -en / -ru.mp4，40 段约 11 分钟，
+  把 23 份进阶文档（00–23）串讲，并含 14 个「哎呀，这代码怎么写」纠错镜头。
+  配音：zh-CN-Xiaoxiao / en-US-Aria / ru-RU-Svetlana（温和女声）。
+  脚本与分镜：video/scripts-mega.json、video/slides-mega.json。
+
 --------------------------------------------------------------------------------
 【依赖 / Requirements / Требования】
 

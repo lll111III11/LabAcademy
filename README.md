@@ -58,10 +58,20 @@ Release 里的 `LabAcademy-Package-1.1.0.zip` 含：
 
 ## 视频 / Videos
 
+**教学视频（包内）** `video/LabAcademy-zh|en|ru.mp4`
+
 - 24 段：总览 + 4 章 + 四章合体 + 进阶导览 + 17 篇进阶，随配音自动翻页
 - 配音：Microsoft Edge 神经语音（zh-CN-Yunjian / en-US-Guy / ru-RU-Dmitry），磁性男声、语速略慢
 - 画面：PowerPoint 生成，石墨黑底 + 钢青细线，1080p 30fps
-- 分镜与配音稿：`package/video/scripts.json`、`slides.json`
+
+**大合集 Mega（Release 独立资产，不在 zip 内）** `LabAcademy-Mega-zh|en|ru.mp4`
+
+- 40 段，约 11 分钟：把 `C:\Users\35762\Desktop\LabAPI API调用` 的 23 份文档（00–23）串成一条链
+- 8 个部分：基础 → 索引 → RA/UI → 显示/能力 → 世界/机制 → 物品 → 工程化 → 收束
+- 含 14 个「哎呀，这代码怎么写」纠错镜头：错误写法（红）→ 为什么错 → 正确写法（青）
+- 配音：zh-CN-Xiaoxiao / en-US-Aria / ru-RU-Svetlana（温和女声）；画面同款石墨黑底，代码段用 Consolas
+
+配音稿与分镜：`package/video/scripts.json`、`slides.json`（教学版）；`scripts-mega.json`、`slides-mega.json`（合集）。
 
 ## 依赖 / Requirements
 

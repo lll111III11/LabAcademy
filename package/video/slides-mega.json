@@ -1,0 +1,608 @@
+{
+  "zh": [
+    {
+      "part": "开场",
+      "title": "LabAPI 大合集 · 23 份文档串讲",
+      "body": "00–23 全串起来：基础 → 查表 → UI → 显示 → 机制 → 物品 → 工程化\n每一段都配「哎呀，这代码怎么写」纠错\nLabAPI 1.1.7 · SCP:SL 14.2.9 · .NET Framework 4.8"
+    },
+    {
+      "part": "PART 1 · 基础 00–03",
+      "title": "00 · 插件结构：一个类，四个成员",
+      "body": "class X : Plugin<TConfig>\n  Name / Author / RequiredApiVersion\n  Enable() / Disable()\n  Config（TConfig 需满足 class, new() 约束）\nLoadPriority：Highest 64 / Medium 128 / Lowest 192"
+    },
+    {
+      "part": "PART 1 · 基础 00–03",
+      "title": "哎呀，这代码怎么写 · 泛型与 Config",
+      "body": "✗ class P : Plugin { Config.X }   // 非泛型没有 Config\n✓ class P : Plugin<P.Config>\n   public class Config { … }        // 无参构造\n   Config 必须 public、可 new"
+    },
+    {
+      "part": "PART 1 · 基础 00–03",
+      "title": "01 · 事件：377 个，分成两半",
+      "body": "PlayerEvents.Joined += OnJoined;    // -ed：已发生\nPlayerEvents.Hurting += OnHurting;  // -ing：将发生\nvoid OnJoined(PlayerJoinedEventArgs ev)\n只有 -ing 实现 ICancellableEvent（ev.IsAllowed）\n订阅与退订必须成对"
+    },
+    {
+      "part": "PART 1 · 基础 00–03",
+      "title": "哎呀，这代码怎么写 · 订阅与 IsAllowed",
+      "body": "✗ 只在 Enable 里 +=，从不 -=\n   热重载后触发两次、三次\n✗ 在 PlayerDied（-ed）里 ev.IsAllowed = false\n   该事件不可取消，写了也没用\n✓ Disable 里 -=；取消只写在 -ing 事件"
+    },
+    {
+      "part": "PART 1 · 基础 00–03",
+      "title": "02 · 四个遥控器与常用键",
+      "body": "Player.List / Get / TryGetPlayersByName\nplayer.SetRole(RoleTypeId, RoleChangeReason, RoleSpawnFlags)\nplayer.SendHint(text, duration) · Damage(v, cause) · Kill()\nMap.TurnOffLights(10f, FacilityZone.HeavyContainment)\nWarhead.Start() / Detonate()"
+    },
+    {
+      "part": "PART 1 · 基础 00–03",
+      "title": "03 · 命令：三个频道，一个接口",
+      "body": "[CommandHandler(typeof(ClientCommandHandler))]\n[CommandHandler(typeof(GameConsoleCommandHandler))]\n[CommandHandler(typeof(RemoteAdminCommandHandler))]\nbool Execute(ArraySegment<string> args, ICommandSender s, out string r)\n子命令：[CommandHandler(typeof(父命令))] + LoadGeneratedCommands()"
+    },
+    {
+      "part": "PART 1 · 基础 00–03",
+      "title": "哎呀，这代码怎么写 · 命令的三种翻车",
+      "body": "✗ [CommandHandler(typeof(ICommand))]     // 不是合法 host\n✗ 没权限却 return true → 面板显示绿色成功\n✓ response = \"<color=red>无权限</color>\"; return false;\n✗ 子命令仍挂 RemoteAdminCommandHandler → 变成顶级命令\n✓ 挂父命令类型，并在父类 RegisterCommand"
+    },
+    {
+      "part": "PART 2 · 索引 04/05/07",
+      "title": "04 / 05 / 07 · 三张大表怎么查",
+      "body": "05 游戏本体类总表：先定类和命名空间\n07 游戏本体全量成员：取方法签名、参数顺序\n04 LabAPI 成员索引：找官方包装类（优先用包装）\n入口：Ctrl+F 搜「◆」跳类，再搜 public 成员名"
+    },
+    {
+      "part": "PART 2 · 索引 04/05/07",
+      "title": "查表示例：改一扇门的状态",
+      "body": "需求：远程开一扇门\n05 → 找到 Door 类\n07 → Base.NetworkTargetState（写入即全服同步）\n04 → LabApi.Features.Wrappers.Door\n结论：优先 door.IsOpen / door.Open()"
+    },
+    {
+      "part": "PART 3 · RA 与 UI 06/12/17a/21",
+      "title": "06 · RA 面板与 CommandSystem",
+      "body": "$<DataId> 定位面板；0/1/3/5/7/8/9 共九个面板\nRequestedCustomRaInfo：SelectedIdentifiers / InfoBuilder\nSetClipboardText(text, label, byte)\nRaPlayerListAddingPlayer：可改 Prefix / Body / IsAllowed"
+    },
+    {
+      "part": "PART 3 · RA 与 UI 06/12/17a/21",
+      "title": "哎呀，这代码怎么写 · RA 的成员名",
+      "body": "✗ e.Arguments / e.Builder / e.TrySetClipboardText(...)\n   这三个成员在 1.1.7 里不存在，编译不过\n✓ ev.SelectedIdentifiers / ev.InfoBuilder\n✓ ev.SetClipboardText(text, \"复制\", 0)\n注：复制按钮要自己把返回值 Append 进 InfoBuilder"
+    },
+    {
+      "part": "PART 3 · RA 与 UI 06/12/17a/21",
+      "title": "12 · 自定义 UI：四条服务端路线",
+      "body": "ServerSpecificSettingsSync.DefinedSettings\nSSButton(id, label, buttonText, holdSeconds, hint)\nSSSliderSetting(id, label, min, max, default, integer, fmt, finalFmt, hint)\nSendToAll() / SendToPlayer(player)\nServerOnSettingValueReceived"
+    },
+    {
+      "part": "PART 3 · RA 与 UI 06/12/17a/21",
+      "title": "哎呀，这代码怎么写 · 控件为什么没反应",
+      "body": "✗ 非 serverOnly 控件调 SendValueUpdate(v)\n   源码第一行就 return，静默失效\n✓ 滑条 SendSliderUpdate / 文本 SendTextAreaUpdate\n✓ 或建控件时写 isServerOnly: true\n✗ 把 DefinedSettings 整个赋 null → 清掉别人的设置"
+    },
+    {
+      "part": "PART 3 · RA 与 UI 06/12/17a/21",
+      "title": "17a · FullModSquad 的 TextToy 面板",
+      "body": "TextToy.Create(pos, rotation, scale, parent, ?)\ntoy.Parent = hub.transform;    // 挂玩家根节点\ntoy.Base.MovementSmoothing = 0;\nTextFormat + Arguments.Add 再 Spawn()\n四代路线：稳定优先于花哨"
+    },
+    {
+      "part": "PART 3 · RA 与 UI 06/12/17a/21",
+      "title": "21 · UI 权威参考：冲突时听它的",
+      "body": "所有结论绑定源码行号\nSSSliderSetting(..., isServerOnly: true).SendValueUpdate(v)\nSSTextArea.SendTextAreaUpdate(text)\nSendHint(text, HintEffect[], duration)\n不做坐标：源码没有 HintParameterPosition"
+    },
+    {
+      "part": "PART 3 · RA 与 UI 06/12/17a/21",
+      "title": "哎呀，这代码怎么写 · 不存在的 API",
+      "body": "✗ new HintParameterPosition(x, y)   // 不存在\n✗ 在 Hint 里期望像素级定位\n✓ <align=left|center|right> + <voffset=Nem>\n✓ 真要 3D 定位：TextToy 挂世界坐标"
+    },
+    {
+      "part": "PART 4 · 显示与能力 13/14/08",
+      "title": "13 · 显示：四条通道",
+      "body": "player.SendBroadcast(text, time, flags, clearPrevious)\nplayer.SendHint(text, HintEffectPresets.FadeInAndOut(0.25f), 5f)\nhub.hints.Show(new TextHint(fmt, params, fx, dur))\nTextToy：世界坐标文字 / 地图生成"
+    },
+    {
+      "part": "PART 4 · 显示与能力 13/14/08",
+      "title": "哎呀，这代码怎么写 · HintEffect 套娃",
+      "body": "✗ new HintEffect[]{ FadeInAndOut(0.25f) }\n   FadeInAndOut 已返回 HintEffect[]，套两层编译不过\n✓ SendHint(text, FadeInAndOut(0.25f), 5f)\n同样：集合不要再包一层 List"
+    },
+    {
+      "part": "PART 4 · 显示与能力 13/14/08",
+      "title": "14 · 全量能力：钩子在哪",
+      "body": "PlayerStats.OnAnyPlayerDamaged(hub, handler)\nInventoryExtensions.OnItemAdded\nStaticUnityMethods.OnUpdate / IsPlaying\nplayer.Reconnect(1f, true) / RedirectToServer(port)\n能力矩阵：按「对象 × 时机」查"
+    },
+    {
+      "part": "PART 4 · 显示与能力 13/14/08",
+      "title": "08 · 关键系统速查",
+      "body": "ServerConsole.AddLog(text, color)\nInventoryExtensions.ServerAddItem(inv, type, reason, serial, pickup)\nhub.playerStats.GetModule<HealthStat>()\nTiming.RunCoroutine / CallDelayed / KillCoroutines"
+    },
+    {
+      "part": "PART 4 · 显示与能力 13/14/08",
+      "title": "哎呀，这代码怎么写 · 协程泄漏",
+      "body": "✗ Enable 里 RunCoroutine，回合结束不清理\n   跨回合继续跑，引用已销毁的玩家\n✓ RoundEnded 里 Timing.KillCoroutines(handle)\n✓ 或改用 OnUpdate + 自己判空"
+    },
+    {
+      "part": "PART 5 · 世界与机制 15/16",
+      "title": "15 · 光源、物体、人物",
+      "body": "LightsController.OverrideLightsColor / LightsEnabled\nLightsController.FlickerLights(duration)\nLightSourceToy.Create(pos) → Intensity / Range / Color → Spawn()\nplayer.SetRole(RoleTypeId, RoleChangeReason, RoleSpawnFlags)\nWaveManager.AdvanceTimer(faction, time)"
+    },
+    {
+      "part": "PART 5 · 世界与机制 15/16",
+      "title": "哎呀，这代码怎么写 · 灯和装备",
+      "body": "✗ r.OverrideColor = Color.red;      // 没有这个成员\n✓ LightsController.OverrideLightsColor = Color.red;\n✗ SetRole(..., RoleSpawnFlags.None) 却想要装备\n   None = 0，什么都不发\n✓ RoleSpawnFlags.AssignInventory 或 All"
+    },
+    {
+      "part": "PART 5 · 世界与机制 15/16",
+      "title": "16a · 零散但好用的机制",
+      "body": "new AchievementManager.AchievementMessage { AchievementId = (byte)AchievementName.X }\nSpeakerToy.Create(pos) → speaker.Play(float[], queue, loop)\nSpeakerToy.GetTransmitter(id)\n音频：先解码成 48kHz 单声道 float[]"
+    },
+    {
+      "part": "PART 5 · 世界与机制 15/16",
+      "title": "16b · 核心机制：别写错顺序",
+      "body": "AhpStat.ServerAddProcess(amount, limit, decay, efficacy, sustain, persistent)\nnew CustomReasonDamageHandler(text, damage, cassie)\nDecontamination.Status = DecontaminationStatus.Disabled\nFpcNoclip.PermitPlayer(hub)\n扣血顺序：AHP → 休姆盾 → 血"
+    },
+    {
+      "part": "PART 5 · 世界与机制 15/16",
+      "title": "哎呀，这代码怎么写 · 伤害顺序",
+      "body": "✗ 以为 Damage() 先扣血、AHP 只是护盾显示\n✓ 实际：AHP → Hume Shield → Health\n✗ CustomReasonDamageHandler 少传 cassie → 编译不过\n✓ (text, damage, cassie) 三个都要"
+    },
+    {
+      "part": "PART 6 · 物品 17b/20",
+      "title": "17b · 物品与钥匙卡",
+      "body": "KeycardItem.CreateCustomKeycardSite02(player, name, holder, label,\n  new KeycardLevels(3,3,3), keyColor, permColor, labelColor, wear)\nFirearmItem.StoredAmmo / MaxAmmo / Reload() / Unload()\nitem.Permissions 只读"
+    },
+    {
+      "part": "PART 6 · 物品 17b/20",
+      "title": "哎呀，这代码怎么写 · 重复发卡",
+      "body": "✗ var c = KeycardItem.CreateCustomKeycardSite02(...);\n   player.AddItem(c);          // 已经发过，变两张\n✓ Create 内部已 AddItem，删掉第二行\n（22 号文档 [4] 专门修了这一条）"
+    },
+    {
+      "part": "PART 6 · 物品 17b/20",
+      "title": "20 · 物品生成：跟着生成点走",
+      "body": "ItemSpawnpointBase.Instances\nPickup.Create(ItemType.Coin, sp.transform.position)\npickup.Spawn()\nRoomIdentifier.RoomAtPosition(pos)\n随机：先洗牌，再逐个取"
+    },
+    {
+      "part": "PART 6 · 物品 17b/20",
+      "title": "哎呀，这代码怎么写 · 有副作用的判断",
+      "body": "✗ spawnpoints.Where(sp => sp.TryGeneratePickup(out _))\n   TryGeneratePickup 会真的生成物品\n✓ 只用 Instances 和 sp.transform.position\n✓ 自己按距离 / 房间过滤"
+    },
+    {
+      "part": "PART 7 · 工程化 09/10/11/22/23",
+      "title": "09 · 一个插件，包住全部写法",
+      "body": "ApiCheckPlugin : Plugin<ApiCheckPlugin.PluginConfig>\n两种事件订阅 + 双入口命令\n实测编译通过，随文档发布\n建议：先跑通它，再加功能"
+    },
+    {
+      "part": "PART 7 · 工程化 09/10/11/22/23",
+      "title": "10 · 官方源码与官方示例",
+      "body": "RequiredApiVersion = new Version(LabApiProperties.CompiledVersion)\nCustomHandlersManager.RegisterEventsHandler(Events)\n命令名不要带点：注册 melee，玩家输入 .melee\n示例清单与 LabAPI-master 目录对照"
+    },
+    {
+      "part": "PART 7 · 工程化 09/10/11/22/23",
+      "title": "11 · 架构与命名：ID 决定一切",
+      "body": "Player.Get(userId / playerId / netId / hub)\n存档用 UserId，不要用 PlayerId（每回合重排）\ndoor.Base.NetworkTargetState = true（全服同步）\nCreateAhpProcess(amount, limit, decay, efficacy, sustain, persistent)"
+    },
+    {
+      "part": "PART 7 · 工程化 09/10/11/22/23",
+      "title": "哎呀，这代码怎么写 · 存档用错 ID",
+      "body": "✗ config.Players[player.PlayerId] = score;\n   下一回合，分数跑到别人头上\n✓ config.Players[player.UserId] = score;\n✓ 读档时用 Player.Get(userId) 取回"
+    },
+    {
+      "part": "PART 7 · 工程化 09/10/11/22/23",
+      "title": "22 · 完整性校验：18 条修正",
+      "body": "把 UI 文档逐条拉回源码核对\n典型修正：数组 / 只读属性 / 成员名 / AHP 顺序 / TryGeneratePickup 副作用\n用法：写 UI 之前先扫一遍 [1]–[18]\n冲突处理：以 21 号为准"
+    },
+    {
+      "part": "PART 7 · 工程化 09/10/11/22/23",
+      "title": "23 · Harmony：最后一层",
+      "body": "new Harmony(\"com.example.harmonydemo\")\nPatchAll(Assembly.GetExecutingAssembly())\nUnpatchAll(_harmony.Id)\n[HarmonyPatch(typeof(X), nameof(X.M))]\nPrefix 返回 false + ref bool __result；Postfix 判 __runOriginal"
+    },
+    {
+      "part": "PART 7 · 工程化 09/10/11/22/23",
+      "title": "哎呀，这代码怎么写 · 卸载与返回",
+      "body": "✗ new Harmony(...).UnpatchAll();   // 卸掉所有插件补丁\n✓ UnpatchAll(_harmony.Id)\n✗ Prefix 返回 false 却没赋 __result → 拿到 default\n✓ __result = false; return false;\n✗ 重载补丁漏写 new[]{ typeof(...) }"
+    },
+    {
+      "part": "PART 8 · 收束",
+      "title": "把 23 份文档变成工作流",
+      "body": "1 需求 → 05 定类 → 07 取签名 → 04 找包装\n2 先跑 09 示例插件，再加功能\n3 UI 只信 21，动手前过 22 的 18 条\n4 最后才上 23 的 Harmony\n游戏内：learn / learn adv 1…17"
+    },
+    {
+      "part": "PART 8 · 收束",
+      "title": "就这样，从 0 写到 Harmony",
+      "body": "23 份文档 · 一条链路\n基础 → 查表 → UI → 显示 → 机制 → 物品 → 工程化\n配套：LabAcademy 插件（learn / learn adv）、TXT/MD 文档、三语视频"
+    }
+  ],
+  "en": [
+    {
+      "part": "Intro",
+      "title": "The LabAPI Compilation · 23 documents",
+      "body": "00–23 in one run: basics → indexes → UI → display → mechanics → items → engineering\nEvery part has a \"how do I write this?\" fix\nLabAPI 1.1.7 · SCP:SL 14.2.9 · .NET Framework 4.8"
+    },
+    {
+      "part": "PART 1 · 基础 00–03",
+      "title": "00 · Plugin structure: one class, four members",
+      "body": "class X : Plugin<TConfig>\n  Name / Author / RequiredApiVersion\n  Enable() / Disable()\n  Config (TConfig must satisfy class, new())\nLoadPriority: Highest 64 / Medium 128 / Lowest 192"
+    },
+    {
+      "part": "PART 1 · 基础 00–03",
+      "title": "How do I write this? · Generics and config",
+      "body": "✗ class P : Plugin { Config.X }   // no Config in the base\n✓ class P : Plugin<P.Config>\n   public class Config { … }   // parameterless ctor\n   config must be a public, constructible nested class"
+    },
+    {
+      "part": "PART 1 · 基础 00–03",
+      "title": "01 · Events: 377 of them, two halves",
+      "body": "PlayerEvents.Joined += OnJoined;    // -ed: already happened\nPlayerEvents.Hurting += OnHurting;  // -ing: about to happen\nvoid OnJoined(PlayerJoinedEventArgs ev)\nOnly -ing implements ICancellableEvent (ev.IsAllowed)\nSubscribe and unsubscribe in pairs"
+    },
+    {
+      "part": "PART 1 · 基础 00–03",
+      "title": "How do I write this? · Subscriptions and IsAllowed",
+      "body": "✗ += in Enable, never -=\n   after a hot reload it fires twice, three times\n✗ ev.IsAllowed = false in PlayerDied (-ed)\n   not cancellable, so it does nothing\n✓ -= in Disable; cancel only in -ing events"
+    },
+    {
+      "part": "PART 1 · 基础 00–03",
+      "title": "02 · Four remotes and their hotkeys",
+      "body": "Player.List / Get / TryGetPlayersByName\nplayer.SetRole(RoleTypeId, RoleChangeReason, RoleSpawnFlags)\nplayer.SendHint(text, duration) · Damage(v, cause) · Kill()\nMap.TurnOffLights(10f, FacilityZone.HeavyContainment)\nWarhead.Start() / Detonate()"
+    },
+    {
+      "part": "PART 1 · 基础 00–03",
+      "title": "03 · Commands: three channels, one interface",
+      "body": "[CommandHandler(typeof(ClientCommandHandler))]\n[CommandHandler(typeof(GameConsoleCommandHandler))]\n[CommandHandler(typeof(RemoteAdminCommandHandler))]\nbool Execute(ArraySegment<string> args, ICommandSender s, out string r)\nSub: [CommandHandler(typeof(parent))] + LoadGeneratedCommands()"
+    },
+    {
+      "part": "PART 1 · 基础 00–03",
+      "title": "How do I write this? · Three command crashes",
+      "body": "✗ [CommandHandler(typeof(ICommand))]     // not a valid host\n✗ return true without permission → green success\n✓ response = \"<color=red>No permission</color>\"; return false;\n✗ sub-command still on RemoteAdminCommandHandler → top-level\n✓ attach to the parent type, RegisterCommand in the parent"
+    },
+    {
+      "part": "PART 2 · 索引 04/05/07",
+      "title": "04 / 05 / 07 · How to read the indexes",
+      "body": "05 game class table: find the class and namespace\n07 full member index: exact signature and parameter order\n04 LabAPI member index: find the wrapper (prefer it)\nEntry: Ctrl+F \"◆\" to jump to a class, then search members"
+    },
+    {
+      "part": "PART 2 · 索引 04/05/07",
+      "title": "Worked example: open a door remotely",
+      "body": "Need: open one door remotely\n05 → find Door\n07 → Base.NetworkTargetState (write = sync to all)\n04 → LabApi.Features.Wrappers.Door\nConclusion: prefer door.IsOpen / door.Open()"
+    },
+    {
+      "part": "PART 3 · RA 与 UI 06/12/17a/21",
+      "title": "06 · RA panel and the CommandSystem",
+      "body": "$<DataId> selects a panel; 0/1/3/5/7/8/9 — nine panels\nRequestedCustomRaInfo: SelectedIdentifiers / InfoBuilder\nSetClipboardText(text, label, byte)\nRaPlayerListAddingPlayer: Prefix / Body / IsAllowed"
+    },
+    {
+      "part": "PART 3 · RA 与 UI 06/12/17a/21",
+      "title": "How do I write this? · RA member names",
+      "body": "✗ e.Arguments / e.Builder / e.TrySetClipboardText(...)\n   none of these exist in 1.1.7; it won't compile\n✓ ev.SelectedIdentifiers / ev.InfoBuilder\n✓ ev.SetClipboardText(text, \"Copy\", 0)\nnote: append the returned button yourself"
+    },
+    {
+      "part": "PART 3 · RA 与 UI 06/12/17a/21",
+      "title": "12 · Custom UI: four server-side routes",
+      "body": "ServerSpecificSettingsSync.DefinedSettings\nSSButton(id, label, buttonText, holdSeconds, hint)\nSSSliderSetting(id, label, min, max, default, integer, fmt, finalFmt, hint)\nSendToAll() / SendToPlayer(player)\nServerOnSettingValueReceived"
+    },
+    {
+      "part": "PART 3 · RA 与 UI 06/12/17a/21",
+      "title": "How do I write this? · Dead controls",
+      "body": "✗ SendValueUpdate(v) on a non-serverOnly control\n   source returns on line one; nothing happens\n✓ SendSliderUpdate / SendTextAreaUpdate\n✓ or create it with isServerOnly: true\n✗ DefinedSettings = null → wipes everyone's settings"
+    },
+    {
+      "part": "PART 3 · RA 与 UI 06/12/17a/21",
+      "title": "17a · FullModSquad TextToy panels",
+      "body": "TextToy.Create(pos, rotation, scale, parent, ?)\ntoy.Parent = hub.transform;    // player root\ntoy.Base.MovementSmoothing = 0;\nTextFormat + Arguments.Add, then Spawn()\nFour generations: stability over flash"
+    },
+    {
+      "part": "PART 3 · RA 与 UI 06/12/17a/21",
+      "title": "21 · UI authority: the tiebreaker",
+      "body": "Every conclusion carries a source line number\nSSSliderSetting(..., isServerOnly: true).SendValueUpdate(v)\nSSTextArea.SendTextAreaUpdate(text)\nSendHint(text, HintEffect[], duration)\nNo coordinates: no HintParameterPosition in source"
+    },
+    {
+      "part": "PART 3 · RA 与 UI 06/12/17a/21",
+      "title": "How do I write this? · APIs that don't exist",
+      "body": "✗ new HintParameterPosition(x, y)   // does not exist\n✗ expecting pixel positioning inside a hint\n✓ <align=left|center|right> + <voffset=Nem>\n✓ real 3D positioning: TextToy in world space"
+    },
+    {
+      "part": "PART 4 · 显示与能力 13/14/08",
+      "title": "13 · Display: four channels",
+      "body": "player.SendBroadcast(text, time, flags, clearPrevious)\nplayer.SendHint(text, HintEffectPresets.FadeInAndOut(0.25f), 5f)\nhub.hints.Show(new TextHint(fmt, params, fx, dur))\nTextToy: world text / map generation"
+    },
+    {
+      "part": "PART 4 · 显示与能力 13/14/08",
+      "title": "How do I write this? · Nested HintEffect",
+      "body": "✗ new HintEffect[]{ FadeInAndOut(0.25f) }\n   FadeInAndOut already returns an array; won't compile\n✓ SendHint(text, FadeInAndOut(0.25f), 5f)\nsame for collections: don't wrap in another List"
+    },
+    {
+      "part": "PART 4 · 显示与能力 13/14/08",
+      "title": "14 · Full capability: where the hooks are",
+      "body": "PlayerStats.OnAnyPlayerDamaged(hub, handler)\nInventoryExtensions.OnItemAdded\nStaticUnityMethods.OnUpdate / IsPlaying\nplayer.Reconnect(1f, true) / RedirectToServer(port)\nMatrix: look up by object × moment"
+    },
+    {
+      "part": "PART 4 · 显示与能力 13/14/08",
+      "title": "08 · Key systems cheat sheet",
+      "body": "ServerConsole.AddLog(text, color)\nInventoryExtensions.ServerAddItem(inv, type, reason, serial, pickup)\nhub.playerStats.GetModule<HealthStat>()\nTiming.RunCoroutine / CallDelayed / KillCoroutines"
+    },
+    {
+      "part": "PART 4 · 显示与能力 13/14/08",
+      "title": "How do I write this? · Coroutine leaks",
+      "body": "✗ RunCoroutine in Enable, never cleaned up\n   runs across rounds, holds destroyed players\n✓ Timing.KillCoroutines(handle) on RoundEnded\n✓ or OnUpdate with your own null checks"
+    },
+    {
+      "part": "PART 5 · 世界与机制 15/16",
+      "title": "15 · Lights, objects, characters",
+      "body": "LightsController.OverrideLightsColor / LightsEnabled\nLightsController.FlickerLights(duration)\nLightSourceToy.Create(pos) → Intensity / Range / Color → Spawn()\nplayer.SetRole(RoleTypeId, RoleChangeReason, RoleSpawnFlags)\nWaveManager.AdvanceTimer(faction, time)"
+    },
+    {
+      "part": "PART 5 · 世界与机制 15/16",
+      "title": "How do I write this? · Lights and loadouts",
+      "body": "✗ r.OverrideColor = Color.red;      // no such member\n✓ LightsController.OverrideLightsColor = Color.red;\n✗ SetRole(..., RoleSpawnFlags.None) but expect a loadout\n   None = 0, nothing is given\n✓ RoleSpawnFlags.AssignInventory or All"
+    },
+    {
+      "part": "PART 5 · 世界与机制 15/16",
+      "title": "16a · Small mechanics that help",
+      "body": "new AchievementManager.AchievementMessage { AchievementId = (byte)AchievementName.X }\nSpeakerToy.Create(pos) → speaker.Play(float[], queue, loop)\nSpeakerToy.GetTransmitter(id)\nAudio: decode to 48kHz mono float[] first"
+    },
+    {
+      "part": "PART 5 · 世界与机制 15/16",
+      "title": "16b · Core mechanics: order matters",
+      "body": "AhpStat.ServerAddProcess(amount, limit, decay, efficacy, sustain, persistent)\nnew CustomReasonDamageHandler(text, damage, cassie)\nDecontamination.Status = DecontaminationStatus.Disabled\nFpcNoclip.PermitPlayer(hub)\nDamage order: AHP → Hume shield → health"
+    },
+    {
+      "part": "PART 5 · 世界与机制 15/16",
+      "title": "How do I write this? · Damage order",
+      "body": "✗ assuming Damage() hits health first, AHP is cosmetic\n✓ actual: AHP → Hume Shield → Health\n✗ CustomReasonDamageHandler without cassie → won't compile\n✓ (text, damage, cassie) — all three"
+    },
+    {
+      "part": "PART 6 · 物品 17b/20",
+      "title": "17b · Items and keycards",
+      "body": "KeycardItem.CreateCustomKeycardSite02(player, name, holder, label,\n  new KeycardLevels(3,3,3), keyColor, permColor, labelColor, wear)\nFirearmItem.StoredAmmo / MaxAmmo / Reload() / Unload()\nitem.Permissions is read-only"
+    },
+    {
+      "part": "PART 6 · 物品 17b/20",
+      "title": "How do I write this? · Double keycard",
+      "body": "✗ var c = KeycardItem.CreateCustomKeycardSite02(...);\n   player.AddItem(c);          // already given — now two\n✓ Create already adds it; delete the second line\n(doc 22, item [4], fixed exactly this)"
+    },
+    {
+      "part": "PART 6 · 物品 17b/20",
+      "title": "20 · Item spawning: follow the spawn points",
+      "body": "ItemSpawnpointBase.Instances\nPickup.Create(ItemType.Coin, sp.transform.position)\npickup.Spawn()\nRoomIdentifier.RoomAtPosition(pos)\nRandom: shuffle first, then take"
+    },
+    {
+      "part": "PART 6 · 物品 17b/20",
+      "title": "How do I write this? · A check with side effects",
+      "body": "✗ spawnpoints.Where(sp => sp.TryGeneratePickup(out _))\n   TryGeneratePickup really spawns items\n✓ use Instances and sp.transform.position only\n✓ filter yourself by distance / room"
+    },
+    {
+      "part": "PART 7 · 工程化 09/10/11/22/23",
+      "title": "09 · One plugin that holds every pattern",
+      "body": "ApiCheckPlugin : Plugin<ApiCheckPlugin.PluginConfig>\nboth event styles + dual-entry commands\ncompiled and tested, shipped with the docs\nAdvice: run it first, then add features"
+    },
+    {
+      "part": "PART 7 · 工程化 09/10/11/22/23",
+      "title": "10 · Official source and samples",
+      "body": "RequiredApiVersion = new Version(LabApiProperties.CompiledVersion)\nCustomHandlersManager.RegisterEventsHandler(Events)\nNo dot in command names: register melee; players type .melee\nSample list vs the LabAPI-master layout"
+    },
+    {
+      "part": "PART 7 · 工程化 09/10/11/22/23",
+      "title": "11 · Architecture and naming: IDs decide",
+      "body": "Player.Get(userId / playerId / netId / hub)\nStore UserId, never PlayerId (reshuffled each round)\ndoor.Base.NetworkTargetState = true (syncs to all)\nCreateAhpProcess(amount, limit, decay, efficacy, sustain, persistent)"
+    },
+    {
+      "part": "PART 7 · 工程化 09/10/11/22/23",
+      "title": "How do I write this? · Wrong ID in storage",
+      "body": "✗ config.Players[player.PlayerId] = score;\n   next round, the score lands on someone else\n✓ config.Players[player.UserId] = score;\n✓ read it back with Player.Get(userId)"
+    },
+    {
+      "part": "PART 7 · 工程化 09/10/11/22/23",
+      "title": "22 · Integrity report: 18 corrections",
+      "body": "UI documents checked line by line against the source\nTypical fixes: arrays / read-only props / member names / AHP order / TryGeneratePickup side effects\nScan [1]–[18] before writing UI\nConflicts: document 21 wins"
+    },
+    {
+      "part": "PART 7 · 工程化 09/10/11/22/23",
+      "title": "23 · Harmony: the last layer",
+      "body": "new Harmony(\"com.example.harmonydemo\")\nPatchAll(Assembly.GetExecutingAssembly())\nUnpatchAll(_harmony.Id)\n[HarmonyPatch(typeof(X), nameof(X.M))]\nPrefix false + ref bool __result; Postfix checks __runOriginal"
+    },
+    {
+      "part": "PART 7 · 工程化 09/10/11/22/23",
+      "title": "How do I write this? · Unpatch and returns",
+      "body": "✗ new Harmony(...).UnpatchAll();   // removes every plugin's patches\n✓ UnpatchAll(_harmony.Id)\n✗ Prefix false without setting __result → default value\n✓ __result = false; return false;\n✗ overload patch missing new[]{ typeof(...) }"
+    },
+    {
+      "part": "PART 8 · 收束",
+      "title": "Turn 23 documents into a workflow",
+      "body": "1 need → 05 class → 07 signature → 04 wrapper\n2 run the 09 sample first, then add features\n3 trust only 21 for UI; scan 22's 18 items\n4 Harmony (23) last\nIn game: learn / learn adv 1…17"
+    },
+    {
+      "part": "PART 8 · 收束",
+      "title": "From zero to Harmony",
+      "body": "23 documents · one chain\nbasics → indexes → UI → display → mechanics → items → engineering\nCompanion: LabAcademy plugin (learn / learn adv), TXT/MD docs, trilingual videos"
+    }
+  ],
+  "ru": [
+    {
+      "part": "Вступление",
+      "title": "Большой сборник LabAPI · 23 документа",
+      "body": "00–23 одним прогоном: основы → индексы → UI → отображение → механики → предметы → инженерия\nВ каждой части — разбор «как это писать?»\nLabAPI 1.1.7 · SCP:SL 14.2.9 · .NET Framework 4.8"
+    },
+    {
+      "part": "PART 1 · 基础 00–03",
+      "title": "00 · Структура плагина: один класс, четыре члена",
+      "body": "class X : Plugin<TConfig>\n  Name / Author / RequiredApiVersion\n  Enable() / Disable()\n  Config (TConfig с ограничением class, new())\nLoadPriority: Highest 64 / Medium 128 / Lowest 192"
+    },
+    {
+      "part": "PART 1 · 基础 00–03",
+      "title": "Как это писать? · Дженерик и конфиг",
+      "body": "✗ class P : Plugin { Config.X }   // в базе нет Config\n✓ class P : Plugin<P.Config>\n   public class Config { … }   // конструктор без параметров\n   конфиг — public и создаваемый вложенный класс"
+    },
+    {
+      "part": "PART 1 · 基础 00–03",
+      "title": "01 · События: 377, две половины",
+      "body": "PlayerEvents.Joined += OnJoined;    // -ed: уже случилось\nPlayerEvents.Hurting += OnHurting;  // -ing: вот-вот\nvoid OnJoined(PlayerJoinedEventArgs ev)\nТолько -ing реализует ICancellableEvent (ev.IsAllowed)\nПодписка и отписка — парой"
+    },
+    {
+      "part": "PART 1 · 基础 00–03",
+      "title": "Как это писать? · Подписка и IsAllowed",
+      "body": "✗ += в Enable, никогда не -=\n   после перезагрузки срабатывает дважды, трижды\n✗ ev.IsAllowed = false в PlayerDied (-ed)\n   событие не отменяемое, толку нет\n✓ -= в Disable; отмена только в -ing"
+    },
+    {
+      "part": "PART 1 · 基础 00–03",
+      "title": "02 · Четыре пульта и их кнопки",
+      "body": "Player.List / Get / TryGetPlayersByName\nplayer.SetRole(RoleTypeId, RoleChangeReason, RoleSpawnFlags)\nplayer.SendHint(text, duration) · Damage(v, cause) · Kill()\nMap.TurnOffLights(10f, FacilityZone.HeavyContainment)\nWarhead.Start() / Detonate()"
+    },
+    {
+      "part": "PART 1 · 基础 00–03",
+      "title": "03 · Команды: три канала, один интерфейс",
+      "body": "[CommandHandler(typeof(ClientCommandHandler))]\n[CommandHandler(typeof(GameConsoleCommandHandler))]\n[CommandHandler(typeof(RemoteAdminCommandHandler))]\nbool Execute(ArraySegment<string> args, ICommandSender s, out string r)\nПодкоманды: [CommandHandler(typeof(parent))] + LoadGeneratedCommands()"
+    },
+    {
+      "part": "PART 1 · 基础 00–03",
+      "title": "Как это писать? · Три падения команд",
+      "body": "✗ [CommandHandler(typeof(ICommand))]     // не хост\n✗ return true без прав → зелёный успех\n✓ response = \"<color=red>Нет прав</color>\"; return false;\n✗ подкоманда на RemoteAdminCommandHandler → верхний уровень\n✓ тип родителя + RegisterCommand в родителе"
+    },
+    {
+      "part": "PART 2 · 索引 04/05/07",
+      "title": "04 / 05 / 07 · Как читать три индекса",
+      "body": "05 таблица классов игры: сначала класс и пространство имён\n07 полный индекс членов: точная сигнатура и порядок параметров\n04 индекс LabAPI: искать обёртку (она в приоритете)\nВход: Ctrl+F по «◆» — к классу, затем по имени члена"
+    },
+    {
+      "part": "PART 2 · 索引 04/05/07",
+      "title": "Пример: открыть дверь удалённо",
+      "body": "Задача: открыть одну дверь удалённо\n05 → находим Door\n07 → Base.NetworkTargetState (запись = синхронно всем)\n04 → LabApi.Features.Wrappers.Door\nВывод: лучше door.IsOpen / door.Open()"
+    },
+    {
+      "part": "PART 3 · RA 与 UI 06/12/17a/21",
+      "title": "06 · Панель RA и CommandSystem",
+      "body": "$<DataId> выбирает панель; 0/1/3/5/7/8/9 — девять панелей\nRequestedCustomRaInfo: SelectedIdentifiers / InfoBuilder\nSetClipboardText(text, label, byte)\nRaPlayerListAddingPlayer: Prefix / Body / IsAllowed"
+    },
+    {
+      "part": "PART 3 · RA 与 UI 06/12/17a/21",
+      "title": "Как это писать? · Имена членов RA",
+      "body": "✗ e.Arguments / e.Builder / e.TrySetClipboardText(...)\n   в 1.1.7 таких членов нет, не скомпилируется\n✓ ev.SelectedIdentifiers / ev.InfoBuilder\n✓ ev.SetClipboardText(text, \"Копировать\", 0)\nпримечание: кнопку добавляйте сами"
+    },
+    {
+      "part": "PART 3 · RA 与 UI 06/12/17a/21",
+      "title": "12 · Свой UI: четыре серверных маршрута",
+      "body": "ServerSpecificSettingsSync.DefinedSettings\nSSButton(id, label, buttonText, holdSeconds, hint)\nSSSliderSetting(id, label, min, max, default, integer, fmt, finalFmt, hint)\nSendToAll() / SendToPlayer(player)\nServerOnSettingValueReceived"
+    },
+    {
+      "part": "PART 3 · RA 与 UI 06/12/17a/21",
+      "title": "Как это писать? · Мёртвые контролы",
+      "body": "✗ SendValueUpdate(v) на контроле без serverOnly\n   первая строка исходника делает return\n✓ SendSliderUpdate / SendTextAreaUpdate\n✓ или isServerOnly: true при создании\n✗ DefinedSettings = null → стирает чужие настройки"
+    },
+    {
+      "part": "PART 3 · RA 与 UI 06/12/17a/21",
+      "title": "17a · Панели TextToy в FullModSquad",
+      "body": "TextToy.Create(pos, rotation, scale, parent, ?)\ntoy.Parent = hub.transform;    // корень игрока\ntoy.Base.MovementSmoothing = 0;\nTextFormat + Arguments.Add, затем Spawn()\nЧетыре поколения: стабильность важнее эффектов"
+    },
+    {
+      "part": "PART 3 · RA 与 UI 06/12/17a/21",
+      "title": "21 · Эталон UI: решающий голос",
+      "body": "Каждый вывод привязан к строке исходника\nSSSliderSetting(..., isServerOnly: true).SendValueUpdate(v)\nSSTextArea.SendTextAreaUpdate(text)\nSendHint(text, HintEffect[], duration)\nКоординат нет: HintParameterPosition отсутствует"
+    },
+    {
+      "part": "PART 3 · RA 与 UI 06/12/17a/21",
+      "title": "Как это писать? · API, которого нет",
+      "body": "✗ new HintParameterPosition(x, y)   // не существует\n✗ ожидать пиксельного позиционирования в hint\n✓ <align=left|center|right> + <voffset=Nem>\n✓ настоящие 3D-координаты: TextToy в мире"
+    },
+    {
+      "part": "PART 4 · 显示与能力 13/14/08",
+      "title": "13 · Отображение: четыре канала",
+      "body": "player.SendBroadcast(text, time, flags, clearPrevious)\nplayer.SendHint(text, HintEffectPresets.FadeInAndOut(0.25f), 5f)\nhub.hints.Show(new TextHint(fmt, params, fx, dur))\nTextToy: текст в мире / генерация карты"
+    },
+    {
+      "part": "PART 4 · 显示与能力 13/14/08",
+      "title": "Как это писать? · Вложенный HintEffect",
+      "body": "✗ new HintEffect[]{ FadeInAndOut(0.25f) }\n   FadeInAndOut уже возвращает массив, не скомпилируется\n✓ SendHint(text, FadeInAndOut(0.25f), 5f)\nколлекции — без лишней обёртки List"
+    },
+    {
+      "part": "PART 4 · 显示与能力 13/14/08",
+      "title": "14 · Полные возможности: где хуки",
+      "body": "PlayerStats.OnAnyPlayerDamaged(hub, handler)\nInventoryExtensions.OnItemAdded\nStaticUnityMethods.OnUpdate / IsPlaying\nplayer.Reconnect(1f, true) / RedirectToServer(port)\nМатрица: по «объект × момент»"
+    },
+    {
+      "part": "PART 4 · 显示与能力 13/14/08",
+      "title": "08 · Ключевые системы: шпаргалка",
+      "body": "ServerConsole.AddLog(text, color)\nInventoryExtensions.ServerAddItem(inv, type, reason, serial, pickup)\nhub.playerStats.GetModule<HealthStat>()\nTiming.RunCoroutine / CallDelayed / KillCoroutines"
+    },
+    {
+      "part": "PART 4 · 显示与能力 13/14/08",
+      "title": "Как это писать? · Утечка корутин",
+      "body": "✗ RunCoroutine в Enable, без очистки\n   живёт через раунды, держит уничтоженных игроков\n✓ Timing.KillCoroutines(handle) на RoundEnded\n✓ или OnUpdate со своими проверками"
+    },
+    {
+      "part": "PART 5 · 世界与机制 15/16",
+      "title": "15 · Свет, объекты, персонажи",
+      "body": "LightsController.OverrideLightsColor / LightsEnabled\nLightsController.FlickerLights(duration)\nLightSourceToy.Create(pos) → Intensity / Range / Color → Spawn()\nplayer.SetRole(RoleTypeId, RoleChangeReason, RoleSpawnFlags)\nWaveManager.AdvanceTimer(faction, time)"
+    },
+    {
+      "part": "PART 5 · 世界与机制 15/16",
+      "title": "Как это писать? · Свет и снаряжение",
+      "body": "✗ r.OverrideColor = Color.red;      // такого члена нет\n✓ LightsController.OverrideLightsColor = Color.red;\n✗ SetRole(..., RoleSpawnFlags.None) и ждать снаряжение\n   None = 0, ничего не выдаётся\n✓ RoleSpawnFlags.AssignInventory или All"
+    },
+    {
+      "part": "PART 5 · 世界与机制 15/16",
+      "title": "16a · Мелкие полезные механики",
+      "body": "new AchievementManager.AchievementMessage { AchievementId = (byte)AchievementName.X }\nSpeakerToy.Create(pos) → speaker.Play(float[], queue, loop)\nSpeakerToy.GetTransmitter(id)\nЗвук: сначала декод в 48kHz моно float[]"
+    },
+    {
+      "part": "PART 5 · 世界与机制 15/16",
+      "title": "16b · Ключевые механики: важен порядок",
+      "body": "AhpStat.ServerAddProcess(amount, limit, decay, efficacy, sustain, persistent)\nnew CustomReasonDamageHandler(text, damage, cassie)\nDecontamination.Status = DecontaminationStatus.Disabled\nFpcNoclip.PermitPlayer(hub)\nПорядок урона: AHP → щит Хьюма → здоровье"
+    },
+    {
+      "part": "PART 5 · 世界与机制 15/16",
+      "title": "Как это писать? · Порядок урона",
+      "body": "✗ думать, что Damage() бьёт здоровье, а AHP — индикатор\n✓ реально: AHP → Hume Shield → Health\n✗ CustomReasonDamageHandler без cassie → не компилируется\n✓ (text, damage, cassie) — все три"
+    },
+    {
+      "part": "PART 6 · 物品 17b/20",
+      "title": "17b · Предметы и ключ-карты",
+      "body": "KeycardItem.CreateCustomKeycardSite02(player, name, holder, label,\n  new KeycardLevels(3,3,3), keyColor, permColor, labelColor, wear)\nFirearmItem.StoredAmmo / MaxAmmo / Reload() / Unload()\nitem.Permissions только для чтения"
+    },
+    {
+      "part": "PART 6 · 物品 17b/20",
+      "title": "Как это писать? · Двойная карта",
+      "body": "✗ var c = KeycardItem.CreateCustomKeycardSite02(...);\n   player.AddItem(c);          // уже выдана, станет две\n✓ Create уже добавляет; вторую строку удалить\n(документ 22, пункт [4], исправляет именно это)"
+    },
+    {
+      "part": "PART 6 · 物品 17b/20",
+      "title": "20 · Спавн предметов: по точкам",
+      "body": "ItemSpawnpointBase.Instances\nPickup.Create(ItemType.Coin, sp.transform.position)\npickup.Spawn()\nRoomIdentifier.RoomAtPosition(pos)\nСлучайность: сначала перемешать, потом брать"
+    },
+    {
+      "part": "PART 6 · 物品 17b/20",
+      "title": "Как это писать? · Проверка с побочным эффектом",
+      "body": "✗ spawnpoints.Where(sp => sp.TryGeneratePickup(out _))\n   TryGeneratePickup реально спавнит предметы\n✓ только Instances и sp.transform.position\n✓ фильтровать самому по дистанции / комнате"
+    },
+    {
+      "part": "PART 7 · 工程化 09/10/11/22/23",
+      "title": "09 · Один плагин со всеми приёмами",
+      "body": "ApiCheckPlugin : Plugin<ApiCheckPlugin.PluginConfig>\nоба стиля событий + команды с двумя входами\nскомпилирован и проверен, идёт с документами\nСовет: сначала запустить, потом добавлять"
+    },
+    {
+      "part": "PART 7 · 工程化 09/10/11/22/23",
+      "title": "10 · Официальный код и примеры",
+      "body": "RequiredApiVersion = new Version(LabApiProperties.CompiledVersion)\nCustomHandlersManager.RegisterEventsHandler(Events)\nБез точки в имени команды: регистр melee, ввод .melee\nСписок примеров и структура LabAPI-master"
+    },
+    {
+      "part": "PART 7 · 工程化 09/10/11/22/23",
+      "title": "11 · Архитектура и имена: решают ID",
+      "body": "Player.Get(userId / playerId / netId / hub)\nХранить UserId, не PlayerId (пересобирается каждый раунд)\ndoor.Base.NetworkTargetState = true (синхронно всем)\nCreateAhpProcess(amount, limit, decay, efficacy, sustain, persistent)"
+    },
+    {
+      "part": "PART 7 · 工程化 09/10/11/22/23",
+      "title": "Как это писать? · Неверный ID в хранилище",
+      "body": "✗ config.Players[player.PlayerId] = score;\n   в следующем раунде очки у другого\n✓ config.Players[player.UserId] = score;\n✓ чтение через Player.Get(userId)"
+    },
+    {
+      "part": "PART 7 · 工程化 09/10/11/22/23",
+      "title": "22 · Отчёт целостности: 18 правок",
+      "body": "UI-документы сверены с исходниками построчно\nТипичные правки: массивы / read-only / имена членов / порядок AHP / побочный эффект TryGeneratePickup\nПеред UI просмотреть [1]–[18]\nПри расхождении главный — 21"
+    },
+    {
+      "part": "PART 7 · 工程化 09/10/11/22/23",
+      "title": "23 · Harmony: последний слой",
+      "body": "new Harmony(\"com.example.harmonydemo\")\nPatchAll(Assembly.GetExecutingAssembly())\nUnpatchAll(_harmony.Id)\n[HarmonyPatch(typeof(X), nameof(X.M))]\nPrefix false + ref bool __result; Postfix смотрит __runOriginal"
+    },
+    {
+      "part": "PART 7 · 工程化 09/10/11/22/23",
+      "title": "Как это писать? · Снятие и возврат",
+      "body": "✗ new Harmony(...).UnpatchAll();   // снимает патчи всех плагинов\n✓ UnpatchAll(_harmony.Id)\n✗ Prefix false без __result → значение по умолчанию\n✓ __result = false; return false;\n✗ для перегрузки нет new[]{ typeof(...) }"
+    },
+    {
+      "part": "PART 8 · 收束",
+      "title": "Превратите 23 документа в рабочий процесс",
+      "body": "1 задача → 05 класс → 07 сигнатура → 04 обёртка\n2 сначала запустить пример 09, потом добавлять\n3 для UI верить только 21; перед кодом — 18 пунктов 22\n4 Harmony (23) — в самом конце\nВ игре: learn / learn adv 1…17"
+    },
+    {
+      "part": "PART 8 · 收束",
+      "title": "От нуля до Harmony",
+      "body": "23 документа · одна цепочка\nосновы → индексы → UI → отображение → механики → предметы → инженерия\nС собой: плагин LabAcademy (learn / learn adv), TXT/MD, видео на трёх языках"
+    }
+  ]
+}
